@@ -8,7 +8,7 @@ android {
     compileSdk = 34
 
     defaultConfig {
-        applicationId = "com.mirror.screen.app"
+        applicationId = "com.mirror.screen.ve"
         minSdk = 29
         targetSdk = 34
         versionCode = 1
