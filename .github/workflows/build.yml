@@ -25,7 +25,7 @@ jobs:
           gradle-version: '8.7'
           
         - name: Napraw naglowki XML
-          run: |
+          run:
             sed -i 's|xmlns:android="[^"]*"|xmlns:android="http://android.com' + '/apk/res/android"|g' app/src/main/AndroidManifest.xml app/src/main/res/layout/activity_main.xml
 
       - name: Kompiluj Debug APK
