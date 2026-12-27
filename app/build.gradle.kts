@@ -8,16 +8,13 @@ android {
     compileSdk = 34
 
     defaultConfig {
-        applicationId = "com.mirror.screen.v2"
+        applicationId = "com.mirror.screen"
         minSdk = 29
         targetSdk = 34
         versionCode = 1
-        versionName = "1.1"
-        testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
-        vectorDrawables {
-            useSupportLibrary = true
-        }
+        versionName = "1.0"
     }
+
 
     buildTypes {
         release {
