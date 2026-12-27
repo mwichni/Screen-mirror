@@ -8,16 +8,19 @@ import android.content.pm.PackageManager
 import android.media.MediaCodec
 import android.media.MediaFormat
 import android.media.projection.MediaProjectionManager
+import android.net.wifi.p2p.WifiP2pDevice
 import android.os.Build
 import android.os.Bundle
 import android.view.SurfaceHolder
 import android.view.SurfaceView
 import android.view.View
 import android.view.WindowManager
+import android.widget.ArrayAdapter
 import android.widget.Button
 import android.widget.LinearLayout
 import android.widget.TextView
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.ContextCompat
 import java.io.DataInputStream
@@ -32,6 +35,11 @@ class MainActivity : AppCompatActivity() {
     private var wifiDirectHelper: WifiDirectHelper? = null
     private var targetIpAddress: String = "192.168.49.1"
     private var isReceiving = false
+
+    // Elementy okna wyboru urządzenia
+    private var deviceDialog: AlertDialog? = null
+    private val discoveredDevices = mutableListOf<WifiP2pDevice>()
+    private lateinit var deviceListAdapter: ArrayAdapter<String>
 
     private val permissionLauncher = registerForActivityResult(
         ActivityResultContracts.RequestMultiplePermissions()
@@ -72,6 +80,8 @@ class MainActivity : AppCompatActivity() {
         surfaceView = findViewById(R.id.surfaceView)
         controlPanel = findViewById(R.id.controlPanel)
 
+        deviceListAdapter = ArrayAdapter(this, android.R.layout.simple_list_item_1, mutableListOf())
+
         findViewById<Button>(R.id.btnSender).setOnClickListener {
             startSenderMode()
         }
@@ -85,12 +95,29 @@ class MainActivity : AppCompatActivity() {
 
     private fun startSenderMode() {
         log("Uruchamiam tryb NADAJNIKA (Telefon)...")
+        showDevicePickerDialog()
+
         wifiDirectHelper?.stop()
         wifiDirectHelper = WifiDirectHelper(
             context = this,
             isReceiverMode = false,
             onLog = { log(it) },
+            onPeersFound = { peers ->
+                runOnUiThread {
+                    discoveredDevices.clear()
+                    discoveredDevices.addAll(peers)
+
+                    val names = peers.map { device ->
+                        val name = device.deviceName.ifBlank { "Nieznane urządzenie" }
+                        "$name\n(${device.deviceAddress})"
+                    }
+                    deviceListAdapter.clear()
+                    deviceListAdapter.addAll(names)
+                    deviceListAdapter.notifyDataSetChanged()
+                }
+            },
             onConnected = { hostIp, _ ->
+                runOnUiThread { deviceDialog?.dismiss() }
                 targetIpAddress = hostIp
                 log("Proszę o zgodę na nagrywanie ekranu...")
                 val mpManager = getSystemService(Context.MEDIA_PROJECTION_SERVICE) as MediaProjectionManager
@@ -98,6 +125,29 @@ class MainActivity : AppCompatActivity() {
             }
         )
         wifiDirectHelper?.start()
+    }
+
+    private fun showDevicePickerDialog() {
+        discoveredDevices.clear()
+        deviceListAdapter.clear()
+
+        deviceDialog?.dismiss()
+        deviceDialog = AlertDialog.Builder(this)
+            .setTitle("Wybierz tablet (Wi-Fi Direct)")
+            .setAdapter(deviceListAdapter) { _, position ->
+                val selectedDevice = discoveredDevices.getOrNull(position)
+                if (selectedDevice != null) {
+                    log("Wybrano: ${selectedDevice.deviceName}")
+                    wifiDirectHelper?.connectToDevice(selectedDevice)
+                }
+            }
+            .setNegativeButton("Anuluj") { dialog, _ ->
+                wifiDirectHelper?.stop()
+                log("Anulowano wyszukiwanie.")
+                dialog.dismiss()
+            }
+            .setCancelable(false)
+            .show()
     }
 
     private fun startReceiverMode() {
@@ -108,55 +158,44 @@ class MainActivity : AppCompatActivity() {
             isReceiverMode = true,
             onLog = { log(it) },
             onConnected = { _, _ ->
-                log("Telefon połączony! Przełączam na ekran obrazu...")
-                runOnUiThread {
-                    controlPanel.visibility = View.GONE
-                    surfaceView.visibility = View.VISIBLE
-                }
+                log("Telefon połączony! Czekam na obraz...")
             }
         )
         wifiDirectHelper?.start()
 
-        // Uruchom serwer wideo czekający na połączenie z telefonu
         surfaceView.holder.addCallback(object : SurfaceHolder.Callback {
-            override fun surfaceCreated(holder: SurfaceHolder) {
-                if (!isReceiving) {
-                    isReceiving = true
-                    Thread { receiveAndDecodeVideo(holder) }.start()
-                }
-            }
+            override fun surfaceCreated(holder: SurfaceHolder) {}
             override fun surfaceChanged(holder: SurfaceHolder, format: Int, w: Int, h: Int) {}
             override fun surfaceDestroyed(holder: SurfaceHolder) { isReceiving = false }
         })
 
-        // Wstępnie uruchom nasłuchiwanie gniazda, aby tablet był gotowy od razu po parowaniu
-        Thread {
-            try {
-                val serverSocket = ServerSocket(ScreenCaptureService.PORT)
-                log("Serwer wideo nasłuchuje na porcie ${ScreenCaptureService.PORT}...")
-                val client = serverSocket.accept()
-                client.tcpNoDelay = true
-                log("Odebrano połączenie wideo z telefonu!")
+        if (!isReceiving) {
+            isReceiving = true
+            Thread {
+                try {
+                    val serverSocket = ServerSocket(ScreenCaptureService.PORT)
+                    log("Serwer wideo nasłuchuje na porcie ${ScreenCaptureService.PORT}...")
+                    val client = serverSocket.accept()
+                    client.tcpNoDelay = true
+                    log("Odebrano połączenie wideo z telefonu!")
 
-                runOnUiThread {
-                    controlPanel.visibility = View.GONE
-                    surfaceView.visibility = View.VISIBLE
+                    runOnUiThread {
+                        controlPanel.visibility = View.GONE
+                        surfaceView.visibility = View.VISIBLE
+                    }
+
+                    while (!surfaceView.holder.surface.isValid) {
+                        Thread.sleep(20)
+                    }
+                    decodeStreamToSurface(DataInputStream(client.getInputStream()), surfaceView.holder)
+                    serverSocket.close()
+                } catch (e: Exception) {
+                    log("Błąd odbiornika: ${e.message}")
+                } finally {
+                    isReceiving = false
                 }
-
-                // Poczekaj chwilę na zainicjowanie SurfaceView
-                while (!surfaceView.holder.surface.isValid) {
-                    Thread.sleep(20)
-                }
-                decodeStreamToSurface(DataInputStream(client.getInputStream()), surfaceView.holder)
-                serverSocket.close()
-            } catch (e: Exception) {
-                log("Błąd odbiornika: ${e.message}")
-            }
-        }.start()
-    }
-
-    private fun receiveAndDecodeVideo(holder: SurfaceHolder) {
-        // Obsługiwane przez główny wątek serwera powyżej
+            }.start()
+        }
     }
 
     private fun decodeStreamToSurface(inputStream: DataInputStream, holder: SurfaceHolder) {
@@ -188,7 +227,7 @@ class MainActivity : AppCompatActivity() {
 
                 var outputIndex = decoder.dequeueOutputBuffer(bufferInfo, 0)
                 while (outputIndex >= 0) {
-                    decoder.releaseOutputBuffer(outputIndex, true) // true = renderuj od razu na ekran
+                    decoder.releaseOutputBuffer(outputIndex, true)
                     outputIndex = decoder.dequeueOutputBuffer(bufferInfo, 0)
                 }
             }
@@ -224,8 +263,8 @@ class MainActivity : AppCompatActivity() {
             tvLogs.append("> $message\n")
         }
     }
-
     override fun onDestroy() {
+        deviceDialog?.dismiss()
         wifiDirectHelper?.stop()
         super.onDestroy()
     }

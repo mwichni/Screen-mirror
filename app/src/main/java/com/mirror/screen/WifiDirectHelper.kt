@@ -17,6 +17,7 @@ class WifiDirectHelper(
     private val context: Context,
     private val isReceiverMode: Boolean,
     private val onLog: (String) -> Unit,
+    private val onPeersFound: (List<WifiP2pDevice>) -> Unit = {},
     private val onConnected: (hostAddress: String, isGroupOwner: Boolean) -> Unit
 ) {
     private val manager: WifiP2pManager? =
@@ -31,10 +32,9 @@ class WifiDirectHelper(
                 WifiP2pManager.WIFI_P2P_PEERS_CHANGED_ACTION -> {
                     if (!isReceiverMode && !isConnecting) {
                         manager?.requestPeers(channel) { peers ->
-                            val device = peers.deviceList.firstOrNull()
-                            if (device != null) {
-                                onLog("Znaleziono urządzenie: ${device.deviceName}")
-                                connectToDevice(device)
+                            val deviceList = peers.deviceList.toList()
+                            if (deviceList.isNotEmpty()) {
+                                onPeersFound(deviceList)
                             }
                         }
                     }
@@ -82,7 +82,6 @@ class WifiDirectHelper(
             context.registerReceiver(receiver, filter)
         }
 
-        // Wyczyść stare grupy przed nowym połączeniem
         manager.removeGroup(channel, object : WifiP2pManager.ActionListener {
             override fun onSuccess() { initDiscovery() }
             override fun onFailure(reason: Int) { initDiscovery() }
@@ -92,20 +91,18 @@ class WifiDirectHelper(
     @SuppressLint("MissingPermission")
     private fun initDiscovery() {
         if (isReceiverMode) {
-            // Tablet tworzy grupę jako Group Owner (otrzymuje stałe IP 192.168.49.1)
             manager?.createGroup(channel, object : WifiP2pManager.ActionListener {
                 override fun onSuccess() {
                     onLog("Tablet gotowy (Group Owner). Czekam na telefon...")
                 }
                 override fun onFailure(reason: Int) {
-                    onLog("Błąd tworzenia grupy P2P (kod: $reason). Upewnij się, że Wi-Fi i Lokalizacja są włączone.")
+                    onLog("Błąd tworzenia grupy P2P (kod: $reason). Włącz Wi-Fi i Lokalizację.")
                 }
             })
         } else {
-            // Telefon szuka grupy tabletu
             manager?.discoverPeers(channel, object : WifiP2pManager.ActionListener {
                 override fun onSuccess() {
-                    onLog("Szukam tabletu w pobliżu...")
+                    onLog("Skanowanie urządzeń w pobliżu...")
                 }
                 override fun onFailure(reason: Int) {
                     onLog("Błąd wyszukiwania P2P (kod: $reason). Włącz Wi-Fi i Lokalizację.")
@@ -115,20 +112,20 @@ class WifiDirectHelper(
     }
 
     @SuppressLint("MissingPermission")
-    private fun connectToDevice(device: WifiP2pDevice) {
+    fun connectToDevice(device: WifiP2pDevice) {
         isConnecting = true
         val config = WifiP2pConfig().apply {
             deviceAddress = device.deviceAddress
             wps.setup = WpsInfo.PBC
-            groupOwnerIntent = 0 // Wymuś, aby to tablet pozostał Group Ownerem
+            groupOwnerIntent = 0 // Tablet pozostaje Group Ownerem (192.168.49.1)
         }
         manager?.connect(channel, config, object : WifiP2pManager.ActionListener {
             override fun onSuccess() {
-                onLog("Wysyłanie żądania połączenia do ${device.deviceName}...")
+                onLog("Wysyłanie żądania połączenia do: ${device.deviceName}...")
             }
             override fun onFailure(reason: Int) {
                 isConnecting = false
-                onLog("Nie udało się połączyć (kod: $reason)")
+                onLog("Nie udało się połączyć z ${device.deviceName} (kod: $reason)")
             }
         })
     }
