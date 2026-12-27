@@ -1,52 +1,209 @@
 package com.mirror.screen
 
 import android.Manifest
+import android.app.Activity
+import android.content.Context
+import android.content.Intent
 import android.content.pm.PackageManager
+import android.media.MediaCodec
+import android.media.MediaFormat
+import android.media.projection.MediaProjectionManager
 import android.os.Build
 import android.os.Bundle
+import android.view.SurfaceHolder
+import android.view.SurfaceView
+import android.view.View
+import android.view.WindowManager
 import android.widget.Button
+import android.widget.LinearLayout
 import android.widget.TextView
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.ContextCompat
+import java.io.DataInputStream
+import java.net.ServerSocket
 
 class MainActivity : AppCompatActivity() {
 
     private lateinit var tvLogs: TextView
+    private lateinit var surfaceView: SurfaceView
+    private lateinit var controlPanel: LinearLayout
+
+    private var wifiDirectHelper: WifiDirectHelper? = null
+    private var targetIpAddress: String = "192.168.49.1"
+    private var isReceiving = false
 
     private val permissionLauncher = registerForActivityResult(
         ActivityResultContracts.RequestMultiplePermissions()
     ) { permissions ->
-        val allGranted = permissions.values.all { it }
-        if (allGranted) {
+        if (permissions.values.all { it }) {
             log("Wszystkie uprawnienia przyznane!")
         } else {
             log("BŁĄD: Brak wymaganych uprawnień.")
         }
     }
 
+    private val screenCaptureLauncher = registerForActivityResult(
+        ActivityResultContracts.StartActivityForResult()
+    ) { result ->
+        if (result.resultCode == Activity.RESULT_OK && result.data != null) {
+            log("Zgoda przyznana! Uruchamiam strumień wideo...")
+            val serviceIntent = Intent(this, ScreenCaptureService::class.java).apply {
+                putExtra(ScreenCaptureService.EXTRA_RESULT_CODE, result.resultCode)
+                putExtra(ScreenCaptureService.EXTRA_DATA, result.data)
+                putExtra(ScreenCaptureService.EXTRA_TARGET_IP, targetIpAddress)
+            }
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                startForegroundService(serviceIntent)
+            } else {
+                startService(serviceIntent)
+            }
+        } else {
+            log("Anulowano udostępnianie ekranu.")
+        }
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         setContentView(R.layout.activity_main)
 
         tvLogs = findViewById(R.id.tvLogs)
+        surfaceView = findViewById(R.id.surfaceView)
+        controlPanel = findViewById(R.id.controlPanel)
 
         findViewById<Button>(R.id.btnSender).setOnClickListener {
-            log("Wybrano tryb NADAJNIKA (Telefon)")
-            // Tutaj dodamy start Wi-Fi Direct + MediaProjection
+            startSenderMode()
         }
 
         findViewById<Button>(R.id.btnReceiver).setOnClickListener {
-            log("Wybrano tryb ODBIORNIKA (Tablet)")
-            // Tutaj dodamy nasłuchiwanie Wi-Fi Direct + SurfaceView
+            startReceiverMode()
         }
 
         checkAndRequestPermissions()
     }
 
+    private fun startSenderMode() {
+        log("Uruchamiam tryb NADAJNIKA (Telefon)...")
+        wifiDirectHelper?.stop()
+        wifiDirectHelper = WifiDirectHelper(
+            context = this,
+            isReceiverMode = false,
+            onLog = { log(it) },
+            onConnected = { hostIp, _ ->
+                targetIpAddress = hostIp
+                log("Proszę o zgodę na nagrywanie ekranu...")
+                val mpManager = getSystemService(Context.MEDIA_PROJECTION_SERVICE) as MediaProjectionManager
+                screenCaptureLauncher.launch(mpManager.createScreenCaptureIntent())
+            }
+        )
+        wifiDirectHelper?.start()
+    }
+
+    private fun startReceiverMode() {
+        log("Uruchamiam tryb ODBIORNIKA (Tablet)...")
+        wifiDirectHelper?.stop()
+        wifiDirectHelper = WifiDirectHelper(
+            context = this,
+            isReceiverMode = true,
+            onLog = { log(it) },
+            onConnected = { _, _ ->
+                log("Telefon połączony! Przełączam na ekran obrazu...")
+                runOnUiThread {
+                    controlPanel.visibility = View.GONE
+                    surfaceView.visibility = View.VISIBLE
+                }
+            }
+        )
+        wifiDirectHelper?.start()
+
+        // Uruchom serwer wideo czekający na połączenie z telefonu
+        surfaceView.holder.addCallback(object : SurfaceHolder.Callback {
+            override fun surfaceCreated(holder: SurfaceHolder) {
+                if (!isReceiving) {
+                    isReceiving = true
+                    Thread { receiveAndDecodeVideo(holder) }.start()
+                }
+            }
+            override fun surfaceChanged(holder: SurfaceHolder, format: Int, w: Int, h: Int) {}
+            override fun surfaceDestroyed(holder: SurfaceHolder) { isReceiving = false }
+        })
+
+        // Wstępnie uruchom nasłuchiwanie gniazda, aby tablet był gotowy od razu po parowaniu
+        Thread {
+            try {
+                val serverSocket = ServerSocket(ScreenCaptureService.PORT)
+                log("Serwer wideo nasłuchuje na porcie ${ScreenCaptureService.PORT}...")
+                val client = serverSocket.accept()
+                client.tcpNoDelay = true
+                log("Odebrano połączenie wideo z telefonu!")
+
+                runOnUiThread {
+                    controlPanel.visibility = View.GONE
+                    surfaceView.visibility = View.VISIBLE
+                }
+
+                // Poczekaj chwilę na zainicjowanie SurfaceView
+                while (!surfaceView.holder.surface.isValid) {
+                    Thread.sleep(20)
+                }
+                decodeStreamToSurface(DataInputStream(client.getInputStream()), surfaceView.holder)
+                serverSocket.close()
+            } catch (e: Exception) {
+                log("Błąd odbiornika: ${e.message}")
+            }
+        }.start()
+    }
+
+    private fun receiveAndDecodeVideo(holder: SurfaceHolder) {
+        // Obsługiwane przez główny wątek serwera powyżej
+    }
+
+    private fun decodeStreamToSurface(inputStream: DataInputStream, holder: SurfaceHolder) {
+        val format = MediaFormat.createVideoFormat(MediaFormat.MIMETYPE_VIDEO_AVC, 720, 1600).apply {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                setInteger(MediaFormat.KEY_LOW_LATENCY, 1)
+            }
+        }
+        val decoder = MediaCodec.createDecoderByType(MediaFormat.MIMETYPE_VIDEO_AVC)
+        decoder.configure(format, holder.surface, null, 0)
+        decoder.start()
+
+        val bufferInfo = MediaCodec.BufferInfo()
+        try {
+            while (true) {
+                val frameSize = inputStream.readInt()
+                if (frameSize <= 0 || frameSize > 5_000_000) continue
+
+                val frameData = ByteArray(frameSize)
+                inputStream.readFully(frameData)
+
+                val inputIndex = decoder.dequeueInputBuffer(10_000)
+                if (inputIndex >= 0) {
+                    val inputBuffer = decoder.getInputBuffer(inputIndex)
+                    inputBuffer?.clear()
+                    inputBuffer?.put(frameData)
+                    decoder.queueInputBuffer(inputIndex, 0, frameSize, System.nanoTime() / 1000, 0)
+                }
+
+                var outputIndex = decoder.dequeueOutputBuffer(bufferInfo, 0)
+                while (outputIndex >= 0) {
+                    decoder.releaseOutputBuffer(outputIndex, true) // true = renderuj od razu na ekran
+                    outputIndex = decoder.dequeueOutputBuffer(bufferInfo, 0)
+                }
+            }
+        } catch (e: Exception) {
+            log("Strumień zakończony: ${e.message}")
+        } finally {
+            try {
+                decoder.stop()
+                decoder.release()
+            } catch (_: Exception) {}
+        }
+    }
+
     private fun checkAndRequestPermissions() {
         val perms = mutableListOf(Manifest.permission.RECORD_AUDIO)
-
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
             perms.add(Manifest.permission.NEARBY_WIFI_DEVICES)
             perms.add(Manifest.permission.POST_NOTIFICATIONS)
@@ -57,12 +214,8 @@ class MainActivity : AppCompatActivity() {
         val missing = perms.filter {
             ContextCompat.checkSelfPermission(this, it) != PackageManager.PERMISSION_GRANTED
         }
-
         if (missing.isNotEmpty()) {
-            log("Proszę o uprawnienia...")
             permissionLauncher.launch(missing.toTypedArray())
-        } else {
-            log("Uprawnienia są już aktywne.")
         }
     }
 
@@ -70,5 +223,10 @@ class MainActivity : AppCompatActivity() {
         runOnUiThread {
             tvLogs.append("> $message\n")
         }
+    }
+
+    override fun onDestroy() {
+        wifiDirectHelper?.stop()
+        super.onDestroy()
     }
 }
