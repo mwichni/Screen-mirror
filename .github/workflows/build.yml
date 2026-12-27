@@ -27,6 +27,10 @@ jobs:
       - name: Kompiluj Debug APK
         run: gradle assembleDebug
 
+      - name: Podejrzyj skompilowany manifest
+        run: |
+          $ANDROID_HOME/build-tools/$(ls $ANDROID_HOME/build-tools | tail -n 1)/aapt dump badging app/build/outputs/apk/debug/app-debug.apk
+
       - name: Zapisz gotowe APK
         uses: actions/upload-artifact@v4
         with:
