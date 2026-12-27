@@ -16,6 +16,7 @@
     <application
         android:allowBackup="true"
         android:icon="@drawable/ic_launcher"
+        android:roundIcon="@drawable/ic_launcher"
         android:label="ScreenMirror"
         android:theme="@style/Theme.Material3.DayNight.NoActionBar">
 
