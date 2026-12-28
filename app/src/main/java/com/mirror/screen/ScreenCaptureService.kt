@@ -265,7 +265,7 @@ class ScreenCaptureService : Service() {
         }
     }
     
-    private fun streamScreen(targetIp: String) {
+        private fun streamScreen(targetIp: String) {
         var socket: Socket? = null
         try {
             socket = Socket()
@@ -273,6 +273,7 @@ class ScreenCaptureService : Service() {
             socket.connect(InetSocketAddress(targetIp, PORT), 5000)
             val outputStream = DataOutputStream(socket.getOutputStream())
             val dpi = if (extendMode) 320 else resources.displayMetrics.densityDpi
+            val displayManager = getSystemService(Context.DISPLAY_SERVICE) as DisplayManager
 
             while (isRunning.get()) {
                 restartEncoderFlag.set(false)
@@ -302,9 +303,7 @@ class ScreenCaptureService : Service() {
                 val inputSurface = encoder!!.createInputSurface()
                 encoder!!.start()
 
-                val flags =                 if (extendMode) {
-                    // Tworzymy niezależny ekran prezentacji przez DisplayManager (BEZ flagi PUBLIC!)
-                    val displayManager = getSystemService(Context.DISPLAY_SERVICE) as DisplayManager
+                if (extendMode) {
                     val flags = DisplayManager.VIRTUAL_DISPLAY_FLAG_PRESENTATION or
                         DisplayManager.VIRTUAL_DISPLAY_FLAG_OWN_CONTENT_ONLY
 
@@ -313,7 +312,6 @@ class ScreenCaptureService : Service() {
                         width, height, dpi, inputSurface, flags
                     )
                 } else {
-                    // Klasyczne klonowanie ekranu telefonu przez MediaProjection
                     virtualDisplay = mediaProjection?.createVirtualDisplay(
                         "ScreenMirrorDisplay",
                         width, height, dpi,
@@ -321,11 +319,6 @@ class ScreenCaptureService : Service() {
                         inputSurface, null, null
                     )
                 }
-
-                virtualDisplay = mediaProjection?.createVirtualDisplay(
-                    if (extendMode) "SecondMonitorDisplay" else "ScreenMirrorDisplay",
-                    width, height, dpi, flags, inputSurface, null, null
-                )
 
                 val createdDisplay = virtualDisplay?.display
                 if (extendMode && createdDisplay != null) {
