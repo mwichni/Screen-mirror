@@ -13,7 +13,6 @@ import android.view.Display
 import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
-import android.view.WindowManager
 import android.widget.BaseAdapter
 import android.widget.Button
 import android.widget.GridView
@@ -30,9 +29,7 @@ class SecondScreenPresentation(
     private var appsList: List<ResolveInfo> = emptyList()
 
     override fun onCreate(savedInstanceState: Bundle?) {
-        window?.addFlags(WindowManager.LayoutParams.FLAG_HARDWARE_ACCELERATED)
         super.onCreate(savedInstanceState)
-
 
         val root = LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
@@ -43,9 +40,8 @@ class SecondScreenPresentation(
             )
         }
 
-        // Górny pasek informacyjny
         val topBar = TextView(context).apply {
-            text = "Tryb Drugiego Ekranu (ID: ${targetDisplay.displayId}) — Wybierz aplikację:"
+            text = "Drugi Ekran (ID: ${targetDisplay.displayId}) — Wybierz aplikację:"
             setTextColor(Color.WHITE)
             textSize = 18f
             setPadding(32, 24, 32, 16)
@@ -53,7 +49,6 @@ class SecondScreenPresentation(
         }
         root.addView(topBar)
 
-        // Siatka aplikacji zainstalowanych na telefonie
         val gridView = GridView(context).apply {
             numColumns = 6
             verticalSpacing = 28
@@ -69,12 +64,10 @@ class SecondScreenPresentation(
         loadInstalledApps()
         gridView.adapter = AppGridAdapter()
         gridView.setOnItemClickListener { _, _, position, _ ->
-            val appInfo = appsList[position]
-            launchAppOnThisDisplay(appInfo)
+            launchAppOnThisDisplay(appsList[position])
         }
         root.addView(gridView)
 
-        // Dolny pasek nawigacji (Wstecz)
         val navBar = LinearLayout(context).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER

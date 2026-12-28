@@ -63,6 +63,7 @@ class MainActivity : AppCompatActivity() {
 
     private var touchOutputStream: DataOutputStream? = null
     private var touchSocket: Socket? = null
+    private var secondPresentation: SecondScreenPresentation? = null
 
     private var deviceDialog: AlertDialog? = null
     private val discoveredDevices = mutableListOf<WifiP2pDevice>()
@@ -70,6 +71,20 @@ class MainActivity : AppCompatActivity() {
 
     private val logReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context?, intent: Intent?) {
+            if (intent?.action == "com.mirror.screen.SHOW_PRESENTATION") {
+                val disp = ScreenCaptureService.secondaryDisplay ?: return
+                try {
+                    secondPresentation?.dismiss()
+                    secondPresentation = SecondScreenPresentation(this@MainActivity, disp) {
+                        RemoteControlService.instance?.triggerBackOnSecondaryDisplay()
+                    }
+                    secondPresentation?.show()
+                    log("Wyświetlono pulpit na 2. ekranie!")
+                } catch (e: Exception) {
+                    log("Błąd wyświetlania pulpitu: ${e.message}")
+                }
+                return
+            }
             val msg = intent?.getStringExtra(ScreenCaptureService.EXTRA_LOG_MSG)
             if (msg != null) log(msg)
         }
@@ -110,7 +125,7 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-        override fun onCreate(savedInstanceState: Bundle?) {
+    override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         setContentView(R.layout.activity_main)
@@ -142,6 +157,8 @@ class MainActivity : AppCompatActivity() {
         findViewById<Button>(R.id.btnSenderUsb).setOnClickListener { startSenderUsbMode() }
 
         findViewById<Button>(R.id.btnStopStream).setOnClickListener {
+            secondPresentation?.dismiss()
+            secondPresentation = null
             stopService(Intent(this, ScreenCaptureService::class.java))
             log("Zatrzymano transmisję.")
         }
@@ -159,14 +176,15 @@ class MainActivity : AppCompatActivity() {
 
         checkAndRequestPermissions()
 
-        val filter = IntentFilter(ScreenCaptureService.ACTION_LOG)
+        val filter = IntentFilter(ScreenCaptureService.ACTION_LOG).apply {
+            addAction("com.mirror.screen.SHOW_PRESENTATION")
+        }
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
             registerReceiver(logReceiver, filter, Context.RECEIVER_NOT_EXPORTED)
         } else {
             registerReceiver(logReceiver, filter)
         }
     }
-
     @SuppressLint("ClickableViewAccessibility")
     private fun setupTouchForwarding() {
         surfaceView.setOnTouchListener { v, event ->
@@ -197,7 +215,7 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-        private fun setupQualitySpinner(isExtend: Boolean) {
+    private fun setupQualitySpinner(isExtend: Boolean = false) {
         val options = if (isExtend) {
             listOf(
                 "1920x1200 (16:10 — Ultra niskie opóźnienie)",
@@ -594,6 +612,7 @@ class MainActivity : AppCompatActivity() {
 
     override fun onDestroy() {
         isServerRunning = false
+        secondPresentation?.dismiss()
         try { unregisterReceiver(logReceiver) } catch (_: Exception) {}
         try { touchSocket?.close() } catch (_: Exception) {}
         deviceDialog?.dismiss()

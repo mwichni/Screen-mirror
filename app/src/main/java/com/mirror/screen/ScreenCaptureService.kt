@@ -64,6 +64,7 @@ class ScreenCaptureService : Service() {
         const val EXTRA_LOG_MSG = "msg"
         const val PORT = 5000
         const val AUDIO_PORT = 5002
+        var secondaryDisplay: android.view.Display? = null
     }
 
     private fun sendLog(msg: String) {
@@ -304,9 +305,7 @@ class ScreenCaptureService : Service() {
                 encoder!!.start()
 
                 if (extendMode) {
-                    val flags = DisplayManager.VIRTUAL_DISPLAY_FLAG_PRESENTATION or
-                        DisplayManager.VIRTUAL_DISPLAY_FLAG_OWN_CONTENT_ONLY
-
+                    val flags = DisplayManager.VIRTUAL_DISPLAY_FLAG_PRESENTATION
                     virtualDisplay = displayManager.createVirtualDisplay(
                         "SecondMonitorDisplay",
                         width, height, dpi, inputSurface, flags
@@ -323,24 +322,14 @@ class ScreenCaptureService : Service() {
                 val createdDisplay = virtualDisplay?.display
                 if (extendMode && createdDisplay != null) {
                     RemoteControlService.activeDisplayId = createdDisplay.displayId
-                    Handler(Looper.getMainLooper()).postDelayed({
-                        try {
-                            val launchIntent = Intent(this, SecondScreenActivity::class.java).apply {
-                                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_MULTIPLE_TASK)
-                            }
-                            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                                val options = android.app.ActivityOptions.makeBasic().apply {
-                                    launchDisplayId = createdDisplay.displayId
-                                }
-                                startActivity(launchIntent, options.toBundle())
-                            }
-                            sendLog("Uruchomiono pulpit 2. ekranu (${width}x${height} @ ${targetFps}fps, ID=${createdDisplay.displayId})")
-                        } catch (e: Exception) {
-                            sendLog("Błąd startu 2. ekranu: ${e.message}")
-                        }
-                    }, 200)
+                    secondaryDisplay = createdDisplay
+                    sendBroadcast(Intent("com.mirror.screen.SHOW_PRESENTATION").apply {
+                        setPackage(packageName)
+                    })
+                    sendLog("Tryb 2. ekranu aktywny (${width}x${height} @ ${targetFps}fps, ID=${createdDisplay.displayId})")
                 } else {
                     RemoteControlService.activeDisplayId = Display.DEFAULT_DISPLAY
+                    secondaryDisplay = null
                     sendLog("Klonowanie ekranu aktywne: ${width}x${height} @ ${targetFps}fps")
                 }
 
@@ -375,6 +364,7 @@ class ScreenCaptureService : Service() {
         } finally {
             isRunning.set(false)
             RemoteControlService.activeDisplayId = Display.DEFAULT_DISPLAY
+            secondaryDisplay = null
             try { socket?.close() } catch (_: Exception) {}
             stopSelf()
         }
