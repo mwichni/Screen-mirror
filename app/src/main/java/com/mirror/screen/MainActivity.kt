@@ -51,6 +51,7 @@ class MainActivity : AppCompatActivity() {
     private lateinit var controlPanel: LinearLayout
     private lateinit var spinnerQuality: Spinner
     private lateinit var cbSendAudio: CheckBox
+    private lateinit var cbExtendMode: CheckBox
 
     private var wifiDirectHelper: WifiDirectHelper? = null
     private var targetIpAddress: String = ""
@@ -97,6 +98,7 @@ class MainActivity : AppCompatActivity() {
                 putExtra(ScreenCaptureService.EXTRA_CUSTOM_W, manualWidth)
                 putExtra(ScreenCaptureService.EXTRA_CUSTOM_H, manualHeight)
                 putExtra(ScreenCaptureService.EXTRA_SEND_AUDIO, cbSendAudio.isChecked)
+                putExtra(ScreenCaptureService.EXTRA_EXTEND_MODE, cbExtendMode.isChecked)
             }
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
                 startForegroundService(serviceIntent)
@@ -118,6 +120,11 @@ class MainActivity : AppCompatActivity() {
         controlPanel = findViewById(R.id.controlPanel)
         spinnerQuality = findViewById(R.id.spinnerQuality)
         cbSendAudio = findViewById(R.id.cbSendAudio)
+        cbExtendMode = findViewById(R.id.cbExtendMode)
+        setupQualitySpinner(false)
+        cbExtendMode.setOnCheckedChangeListener { _, isChecked ->
+            setupQualitySpinner(isChecked)
+        }
 
         setupQualitySpinner()
         setupTouchForwarding()
@@ -189,13 +196,22 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    private fun setupQualitySpinner() {
-        val options = listOf(
-            "720p (Ultra niskie opóźnienie)",
-            "1080p (Zalecane — proporcje ekranu)",
-            "1280p (Wysoka ostrość)",
-            "Własna rozdzielczość (ręcznie)..."
-        )
+        private fun setupQualitySpinner(isExtend: Boolean) {
+        val options = if (isExtend) {
+            listOf(
+                "1920x1200 (16:10 — Ultra niskie opóźnienie)",
+                "2560x1600 (16:10 QHD+ — Zalecane)",
+                "2880x1792 (16:10 Natywna Xiaomi Pad 6)",
+                "Własna rozdzielczość (ręcznie)..."
+            )
+        } else {
+            listOf(
+                "720p (Ultra niskie opóźnienie)",
+                "1080p (Zalecane — proporcje ekranu)",
+                "1280p (Wysoka ostrość)",
+                "Własna rozdzielczość (ręcznie)..."
+            )
+        }
         val adapter = ArrayAdapter(this, android.R.layout.simple_spinner_dropdown_item, options)
         spinnerQuality.adapter = adapter
         spinnerQuality.setSelection(1)

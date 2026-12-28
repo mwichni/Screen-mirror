@@ -26,6 +26,7 @@ import android.os.Handler
 import android.os.IBinder
 import android.os.Looper
 import android.util.DisplayMetrics
+import android.view.Display
 import android.view.WindowManager
 import java.io.DataOutputStream
 import java.net.InetSocketAddress
@@ -38,6 +39,8 @@ class ScreenCaptureService : Service() {
     private var virtualDisplay: VirtualDisplay? = null
     private var encoder: MediaCodec? = null
     private var audioRecord: AudioRecord? = null
+    private var presentation: SecondScreenPresentation? = null
+
     private val isRunning = AtomicBoolean(false)
     private val restartEncoderFlag = AtomicBoolean(false)
 
@@ -45,6 +48,7 @@ class ScreenCaptureService : Service() {
     private var customWidth = 0
     private var customHeight = 0
     private var sendAudio = true
+    private var extendMode = false
 
     companion object {
         const val EXTRA_RESULT_CODE = "result_code"
@@ -54,6 +58,7 @@ class ScreenCaptureService : Service() {
         const val EXTRA_CUSTOM_W = "custom_w"
         const val EXTRA_CUSTOM_H = "custom_h"
         const val EXTRA_SEND_AUDIO = "send_audio"
+        const val EXTRA_EXTEND_MODE = "extend_mode"
         const val ACTION_STOP = "com.mirror.screen.STOP_STREAM"
         const val ACTION_LOG = "com.mirror.screen.LOG"
         const val EXTRA_LOG_MSG = "msg"
@@ -73,7 +78,7 @@ class ScreenCaptureService : Service() {
 
     override fun onConfigurationChanged(newConfig: Configuration) {
         super.onConfigurationChanged(newConfig)
-        if (isRunning.get()) {
+        if (isRunning.get() && !extendMode) {
             sendLog("Wykryto obrót ekranu — dopasowuję proporcje...")
             restartEncoderFlag.set(true)
         }
@@ -83,24 +88,19 @@ class ScreenCaptureService : Service() {
         if (intent == null) return START_NOT_STICKY
 
         if (intent.action == ACTION_STOP) {
-            sendLog("Zatrzymano transmisję na żądanie użytkownika.")
+            sendLog("Zatrzymano transmisję.")
             isRunning.set(false)
             stopSelf()
             return START_NOT_STICKY
         }
 
         createNotificationChannel()
-
-        val stopIntent = Intent(this, ScreenCaptureService::class.java).apply {
-            action = ACTION_STOP
-        }
-        val stopPendingIntent = PendingIntent.getService(
-            this, 0, stopIntent, PendingIntent.FLAG_IMMUTABLE
-        )
+        val stopIntent = Intent(this, ScreenCaptureService::class.java).apply { action = ACTION_STOP }
+        val stopPendingIntent = PendingIntent.getService(this, 0, stopIntent, PendingIntent.FLAG_IMMUTABLE)
 
         val notification = Notification.Builder(this, "mirror_channel")
             .setContentTitle("ScreenMirror")
-            .setContentText("Przesyłanie ekranu aktywne")
+            .setContentText("Transmisja aktywna")
             .setSmallIcon(R.drawable.ic_launcher)
             .addAction(Notification.Action.Builder(null, "Zatrzymaj", stopPendingIntent).build())
             .build()
@@ -129,6 +129,7 @@ class ScreenCaptureService : Service() {
         customWidth = intent.getIntExtra(EXTRA_CUSTOM_W, 0)
         customHeight = intent.getIntExtra(EXTRA_CUSTOM_H, 0)
         sendAudio = intent.getBooleanExtra(EXTRA_SEND_AUDIO, true)
+        extendMode = intent.getBooleanExtra(EXTRA_EXTEND_MODE, false)
 
         if (resultData != null && !isRunning.getAndSet(true)) {
             try {
@@ -137,7 +138,7 @@ class ScreenCaptureService : Service() {
 
                 mediaProjection?.registerCallback(object : MediaProjection.Callback() {
                     override fun onStop() {
-                        sendLog("System zakończył przechwytywanie ekranu.")
+                        sendLog("System zakończył przechwytywanie.")
                         isRunning.set(false)
                         stopSelf()
                     }
@@ -196,9 +197,7 @@ class ScreenCaptureService : Service() {
             val buffer = ByteArray(2048)
             while (isRunning.get()) {
                 val read = audioRecord?.read(buffer, 0, buffer.size) ?: -1
-                if (read > 0) {
-                    out.write(buffer, 0, read)
-                }
+                if (read > 0) out.write(buffer, 0, read)
             }
         } catch (e: Exception) {
             sendLog("Audio zatrzymane: ${e.message}")
@@ -212,6 +211,19 @@ class ScreenCaptureService : Service() {
     }
 
     private fun calculateTargetSize(): Pair<Int, Int> {
+        if (extendMode) {
+            return when (qualityPreset) {
+                0 -> Pair(1920, 1200)
+                1 -> Pair(2560, 1600)
+                2 -> Pair(2880, 1792)
+                else -> {
+                    val w = if (customWidth > 0) (customWidth / 16) * 16 else 2560
+                    val h = if (customHeight > 0) (customHeight / 16) * 16 else 1600
+                    Pair(w, h)
+                }
+            }
+        }
+
         val wm = getSystemService(Context.WINDOW_SERVICE) as WindowManager
         val metrics = DisplayMetrics()
         @Suppress("DEPRECATION")
@@ -244,13 +256,14 @@ class ScreenCaptureService : Service() {
     }
 
     private fun getTargetBitrate(): Int {
-        return when (qualityPreset) {
-            0 -> 4_000_000
-            1 -> 8_000_000
+        return when {
+            extendMode && qualityPreset == 2 -> 20_000_000
+            extendMode -> 14_000_000
+            qualityPreset == 0 -> 4_000_000
+            qualityPreset == 1 -> 8_000_000
             else -> 12_000_000
         }
     }
-
     private fun streamScreen(targetIp: String) {
         var socket: Socket? = null
         try {
@@ -258,7 +271,7 @@ class ScreenCaptureService : Service() {
             socket.tcpNoDelay = true
             socket.connect(InetSocketAddress(targetIp, PORT), 5000)
             val outputStream = DataOutputStream(socket.getOutputStream())
-            val dpi = resources.displayMetrics.densityDpi
+            val dpi = if (extendMode) 320 else resources.displayMetrics.densityDpi
 
             while (isRunning.get()) {
                 restartEncoderFlag.set(false)
@@ -286,14 +299,38 @@ class ScreenCaptureService : Service() {
                 val inputSurface = encoder!!.createInputSurface()
                 encoder!!.start()
 
+                val flags = if (extendMode) {
+                    DisplayManager.VIRTUAL_DISPLAY_FLAG_PRESENTATION or
+                        DisplayManager.VIRTUAL_DISPLAY_FLAG_OWN_CONTENT_ONLY or
+                        DisplayManager.VIRTUAL_DISPLAY_FLAG_PUBLIC
+                } else {
+                    DisplayManager.VIRTUAL_DISPLAY_FLAG_AUTO_MIRROR
+                }
+
                 virtualDisplay = mediaProjection?.createVirtualDisplay(
-                    "ScreenMirrorDisplay",
-                    width, height, dpi,
-                    DisplayManager.VIRTUAL_DISPLAY_FLAG_AUTO_MIRROR,
-                    inputSurface, null, null
+                    if (extendMode) "SecondMonitorDisplay" else "ScreenMirrorDisplay",
+                    width, height, dpi, flags, inputSurface, null, null
                 )
 
-                sendLog("Transmisja wideo: ${width}x${height} @ 60fps")
+                val createdDisplay = virtualDisplay?.display
+                if (extendMode && createdDisplay != null) {
+                    RemoteControlService.activeDisplayId = createdDisplay.displayId
+                    Handler(Looper.getMainLooper()).post {
+                        try {
+                            presentation?.dismiss()
+                            presentation = SecondScreenPresentation(this, createdDisplay) {
+                                RemoteControlService.instance?.triggerBackOnSecondaryDisplay()
+                            }
+                            presentation?.show()
+                            sendLog("Tryb 2. ekranu aktywny (${width}x${height}, ID=${createdDisplay.displayId})")
+                        } catch (e: Exception) {
+                            sendLog("Błąd pulpitu 2. ekranu: ${e.message}")
+                        }
+                    }
+                } else {
+                    RemoteControlService.activeDisplayId = Display.DEFAULT_DISPLAY
+                    sendLog("Klonowanie ekranu aktywne: ${width}x${height} @ 60fps")
+                }
 
                 val bufferInfo = MediaCodec.BufferInfo()
                 while (isRunning.get() && !restartEncoderFlag.get()) {
@@ -325,6 +362,10 @@ class ScreenCaptureService : Service() {
             sendLog("Rozłączono: ${e.message}")
         } finally {
             isRunning.set(false)
+            RemoteControlService.activeDisplayId = Display.DEFAULT_DISPLAY
+            Handler(Looper.getMainLooper()).post {
+                try { presentation?.dismiss() } catch (_: Exception) {}
+            }
             try { socket?.close() } catch (_: Exception) {}
             stopSelf()
         }
@@ -344,6 +385,10 @@ class ScreenCaptureService : Service() {
 
     override fun onDestroy() {
         isRunning.set(false)
+        RemoteControlService.activeDisplayId = Display.DEFAULT_DISPLAY
+        Handler(Looper.getMainLooper()).post {
+            try { presentation?.dismiss() } catch (_: Exception) {}
+        }
         try {
             virtualDisplay?.release()
             encoder?.stop()

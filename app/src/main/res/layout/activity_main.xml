@@ -21,11 +21,20 @@
         <TextView
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
-            android:text="Screen Mirror (Low Latency)"
+            android:text="Screen Mirror &amp; Second Screen"
             android:textColor="#FFFFFF"
             android:textSize="20sp"
             android:textStyle="bold"
-            android:layout_marginBottom="8dp"/>
+            android:layout_marginBottom="6dp"/>
+
+        <CheckBox
+            android:id="@+id/cbExtendMode"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:text="TRYB DRUGIEGO EKRANU (Rozszerzenie pulpitu 16:10)"
+            android:textColor="#4FC3F7"
+            android:textStyle="bold"
+            android:checked="false" />
 
         <LinearLayout
             android:layout_width="match_parent"
@@ -37,7 +46,7 @@
             <TextView
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:text="Jakość: "
+                android:text="Rozdzielczość: "
                 android:textColor="#CCCCCC"
                 android:textSize="14sp"/>
 
@@ -49,13 +58,12 @@
                 android:background="#2A2A2A" />
         </LinearLayout>
 
-        <!-- Opcje dodatkowe: Dźwięk i Dotyk -->
         <LinearLayout
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:orientation="horizontal"
             android:gravity="center_vertical"
-            android:layout_marginBottom="8dp">
+            android:layout_marginBottom="6dp">
 
             <CheckBox
                 android:id="@+id/cbSendAudio"
@@ -69,42 +77,42 @@
             <Button
                 android:id="@+id/btnEnableTouch"
                 android:layout_width="wrap_content"
-                android:layout_height="40dp"
+                android:layout_height="38dp"
                 android:textSize="12sp"
                 android:backgroundTint="#455A64"
-                android:text="Włącz dotyk (Ułatwienia)" />
+                android:text="Włącz dotyk" />
         </LinearLayout>
 
         <Button
             android:id="@+id/btnSenderP2p"
             android:layout_width="match_parent"
-            android:layout_height="46dp"
+            android:layout_height="44dp"
             android:text="1. Telefon -> Wi-Fi Direct (P2P)" />
 
         <Button
             android:id="@+id/btnSenderWifi"
             android:layout_width="match_parent"
-            android:layout_height="46dp"
-            android:layout_marginTop="6dp"
+            android:layout_height="44dp"
+            android:layout_marginTop="4dp"
             android:text="2. Telefon -> Wi-Fi / Hotspot (IP)" />
 
         <Button
             android:id="@+id/btnSenderUsb"
             android:layout_width="match_parent"
-            android:layout_height="46dp"
-            android:layout_marginTop="6dp"
+            android:layout_height="44dp"
+            android:layout_marginTop="4dp"
             android:text="3. Telefon -> Kabel USB (Tethering)" />
 
         <LinearLayout
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:orientation="horizontal"
-            android:layout_marginTop="8dp">
+            android:layout_marginTop="6dp">
 
             <Button
                 android:id="@+id/btnStopStream"
                 android:layout_width="0dp"
-                android:layout_height="46dp"
+                android:layout_height="44dp"
                 android:layout_weight="1"
                 android:backgroundTint="#C62828"
                 android:text="Zatrzymaj" />
@@ -112,7 +120,7 @@
             <Button
                 android:id="@+id/btnResumeStream"
                 android:layout_width="0dp"
-                android:layout_height="46dp"
+                android:layout_height="44dp"
                 android:layout_weight="1"
                 android:layout_marginStart="8dp"
                 android:backgroundTint="#1565C0"
@@ -122,23 +130,15 @@
         <Button
             android:id="@+id/btnReceiver"
             android:layout_width="match_parent"
-            android:layout_height="52dp"
-            android:layout_marginTop="8dp"
+            android:layout_height="48dp"
+            android:layout_marginTop="6dp"
             android:backgroundTint="#2E7D32"
             android:text="Tryb: TABLET (Odbiornik)" />
-
-        <TextView
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:text="Logi diagnostyczne:"
-            android:textColor="#CCCCCC"
-            android:textStyle="bold"
-            android:layout_marginTop="8dp"/>
 
         <ScrollView
             android:layout_width="match_parent"
             android:layout_height="match_parent"
-            android:layout_marginTop="4dp"
+            android:layout_marginTop="8dp"
             android:background="#1E1E1E"
             android:padding="8dp">
 
