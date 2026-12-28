@@ -13,6 +13,7 @@ import android.view.Display
 import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
+import android.view.WindowManager
 import android.widget.BaseAdapter
 import android.widget.Button
 import android.widget.GridView
@@ -22,15 +23,15 @@ import android.widget.TextView
 
 class SecondScreenPresentation(
     outerContext: Context,
-    display: Display,
+    private val targetDisplay: Display,
     private val onBackPressedAction: () -> Unit
-) : Presentation(outerContext, display) {
+) : Presentation(outerContext, targetDisplay) {
 
     private var appsList: List<ResolveInfo> = emptyList()
 
     override fun onCreate(savedInstanceState: Bundle?) {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            window?.setType(android.view.WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY)
+            window?.setType(WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY)
         }
         super.onCreate(savedInstanceState)
 
@@ -45,7 +46,7 @@ class SecondScreenPresentation(
 
         // Górny pasek informacyjny
         val topBar = TextView(context).apply {
-            text = "Tryb Drugiego Ekranu (${display.width}x${display.height}) — Wybierz aplikację:"
+            text = "Tryb Drugiego Ekranu (ID: ${targetDisplay.displayId}) — Wybierz aplikację:"
             setTextColor(Color.WHITE)
             textSize = 18f
             setPadding(32, 24, 32, 16)
@@ -111,7 +112,7 @@ class SecondScreenPresentation(
 
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             val options = ActivityOptions.makeBasic().apply {
-                launchDisplayId = display.displayId
+                launchDisplayId = targetDisplay.displayId
             }
             context.startActivity(launchIntent, options.toBundle())
         } else {
