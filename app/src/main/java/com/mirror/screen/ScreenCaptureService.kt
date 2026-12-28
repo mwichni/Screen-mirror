@@ -265,7 +265,7 @@ class ScreenCaptureService : Service() {
         }
     }
     
-        private fun streamScreen(targetIp: String) {
+    private fun streamScreen(targetIp: String) {
         var socket: Socket? = null
         try {
             socket = Socket()
@@ -326,7 +326,9 @@ class ScreenCaptureService : Service() {
                     Handler(Looper.getMainLooper()).post {
                         try {
                             presentation?.dismiss()
-                            presentation = SecondScreenPresentation(this, createdDisplay) {
+                            val displayCtx = createDisplayContext(createdDisplay)
+                            val themedCtx = android.view.ContextThemeWrapper(displayCtx, R.style.Theme_ScreenMirror)
+                            presentation = SecondScreenPresentation(themedCtx, createdDisplay) {
                                 RemoteControlService.instance?.triggerBackOnSecondaryDisplay()
                             }
                             presentation?.show()
