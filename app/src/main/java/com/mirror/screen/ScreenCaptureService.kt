@@ -305,11 +305,15 @@ class ScreenCaptureService : Service() {
                 val inputSurface = encoder!!.createInputSurface()
                 encoder!!.start()
 
-                if (extendMode) {
-                    val flags = DisplayManager.VIRTUAL_DISPLAY_FLAG_PRESENTATION
-                    virtualDisplay = displayManager.createVirtualDisplay(
+                                if (extendMode) {
+                    val flags = DisplayManager.VIRTUAL_DISPLAY_FLAG_PUBLIC or
+                        DisplayManager.VIRTUAL_DISPLAY_FLAG_PRESENTATION or
+                        DisplayManager.VIRTUAL_DISPLAY_FLAG_OWN_CONTENT_ONLY
+
+                    virtualDisplay = mediaProjection?.createVirtualDisplay(
                         "SecondMonitorDisplay",
-                        width, height, dpi, inputSurface, flags
+                        width, height, dpi, flags,
+                        inputSurface, null, null
                     )
                 } else {
                     virtualDisplay = mediaProjection?.createVirtualDisplay(
