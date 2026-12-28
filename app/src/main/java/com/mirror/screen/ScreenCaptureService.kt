@@ -22,6 +22,7 @@ import android.media.MediaFormat
 import android.media.projection.MediaProjection
 import android.media.projection.MediaProjectionManager
 import android.os.Build
+import android.os.Bundle
 import android.os.Handler
 import android.os.IBinder
 import android.os.Looper
@@ -39,7 +40,6 @@ class ScreenCaptureService : Service() {
     private var virtualDisplay: VirtualDisplay? = null
     private var encoder: MediaCodec? = null
     private var audioRecord: AudioRecord? = null
-    //private var presentation: SecondScreenPresentation? = null
 
     private val isRunning = AtomicBoolean(false)
     private val restartEncoderFlag = AtomicBoolean(false)
@@ -64,7 +64,9 @@ class ScreenCaptureService : Service() {
         const val EXTRA_LOG_MSG = "msg"
         const val PORT = 5000
         const val AUDIO_PORT = 5002
-        var secondaryDisplay: android.view.Display? = null
+
+        @Volatile
+        var secondaryDisplay: Display? = null
     }
 
     private fun sendLog(msg: String) {
@@ -265,7 +267,6 @@ class ScreenCaptureService : Service() {
             else -> 12_000_000
         }
     }
-    
     private fun streamScreen(targetIp: String) {
         var socket: Socket? = null
         try {
@@ -326,6 +327,14 @@ class ScreenCaptureService : Service() {
                     sendBroadcast(Intent("com.mirror.screen.SHOW_PRESENTATION").apply {
                         setPackage(packageName)
                     })
+                    Handler(Looper.getMainLooper()).postDelayed({
+                        try {
+                            val params = Bundle().apply {
+                                putInt(MediaCodec.PARAMETER_KEY_REQUEST_SYNC_FRAME, 0)
+                            }
+                            encoder?.setParameters(params)
+                        } catch (_: Exception) {}
+                    }, 300)
                     sendLog("Tryb 2. ekranu aktywny (${width}x${height} @ ${targetFps}fps, ID=${createdDisplay.displayId})")
                 } else {
                     RemoteControlService.activeDisplayId = Display.DEFAULT_DISPLAY
@@ -385,9 +394,7 @@ class ScreenCaptureService : Service() {
     override fun onDestroy() {
         isRunning.set(false)
         RemoteControlService.activeDisplayId = Display.DEFAULT_DISPLAY
-        Handler(Looper.getMainLooper()).post {
-            //try { presentation?.dismiss() } catch (_: Exception) {}
-        }
+        secondaryDisplay = null
         try {
             virtualDisplay?.release()
             encoder?.stop()

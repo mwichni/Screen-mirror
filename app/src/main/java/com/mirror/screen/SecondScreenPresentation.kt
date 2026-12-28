@@ -5,6 +5,7 @@ import android.app.Presentation
 import android.content.Context
 import android.content.Intent
 import android.content.pm.ResolveInfo
+import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.drawable.GradientDrawable
 import android.os.Build
@@ -13,6 +14,7 @@ import android.view.Display
 import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
+import android.view.WindowManager
 import android.widget.BaseAdapter
 import android.widget.Button
 import android.widget.GridView
@@ -29,11 +31,18 @@ class SecondScreenPresentation(
     private var appsList: List<ResolveInfo> = emptyList()
 
     override fun onCreate(savedInstanceState: Bundle?) {
+        window?.addFlags(WindowManager.LayoutParams.FLAG_HARDWARE_ACCELERATED)
         super.onCreate(savedInstanceState)
 
-        val root = LinearLayout(context).apply {
+        val root = object : LinearLayout(context) {
+            override fun dispatchDraw(canvas: Canvas) {
+                super.dispatchDraw(canvas)
+                postInvalidateDelayed(33)
+            }
+        }.apply {
             orientation = LinearLayout.VERTICAL
-            setBackgroundColor(Color.parseColor("#121212"))
+            setBackgroundColor(Color.parseColor("#181818"))
+            setWillNotDraw(false)
             layoutParams = ViewGroup.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT,
                 ViewGroup.LayoutParams.MATCH_PARENT
@@ -43,9 +52,9 @@ class SecondScreenPresentation(
         val topBar = TextView(context).apply {
             text = "Drugi Ekran (ID: ${targetDisplay.displayId}) — Wybierz aplikację:"
             setTextColor(Color.WHITE)
-            textSize = 18f
+            textSize = 20f
             setPadding(32, 24, 32, 16)
-            setBackgroundColor(Color.parseColor("#1E1E1E"))
+            setBackgroundColor(Color.parseColor("#252525"))
         }
         root.addView(topBar)
 
@@ -71,21 +80,20 @@ class SecondScreenPresentation(
         val navBar = LinearLayout(context).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER
-            setBackgroundColor(Color.parseColor("#1E1E1E"))
+            setBackgroundColor(Color.parseColor("#252525"))
             setPadding(16, 12, 16, 12)
         }
 
         val btnBack = Button(context).apply {
             text = "◀ Wstecz (2. ekran)"
             setTextColor(Color.WHITE)
-            setBackgroundColor(Color.parseColor("#333333"))
+            setBackgroundColor(Color.parseColor("#383838"))
             setOnClickListener { onBackPressedAction() }
         }
         navBar.addView(btnBack)
         root.addView(navBar)
 
         setContentView(root)
-                setContentView(root)
         window?.setLayout(
             ViewGroup.LayoutParams.MATCH_PARENT,
             ViewGroup.LayoutParams.MATCH_PARENT
@@ -131,7 +139,7 @@ class SecondScreenPresentation(
                 gravity = Gravity.CENTER
                 setPadding(12, 16, 12, 16)
                 background = GradientDrawable().apply {
-                    setColor(Color.parseColor("#1E1E1E"))
+                    setColor(Color.parseColor("#2A2A2A"))
                     cornerRadius = 20f
                 }
             }
@@ -144,7 +152,7 @@ class SecondScreenPresentation(
             val labelView = TextView(context).apply {
                 text = info.loadLabel(pm)
                 setTextColor(Color.WHITE)
-                textSize = 13f
+                textSize = 14f
                 maxLines = 1
                 gravity = Gravity.CENTER
                 setPadding(0, 10, 0, 0)
