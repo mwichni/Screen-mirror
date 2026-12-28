@@ -309,7 +309,7 @@ class ScreenCaptureService : Service() {
 
                     virtualDisplay = displayManager.createVirtualDisplay(
                         "SecondMonitorDisplay",
-                        width, height, dpi, inputSurface, flags
+                        width, height, dpi, null, flags
                     )
                 } else {
                     virtualDisplay = mediaProjection?.createVirtualDisplay(
@@ -332,6 +332,7 @@ class ScreenCaptureService : Service() {
                                 RemoteControlService.instance?.triggerBackOnSecondaryDisplay()
                             }
                             presentation?.show()
+                            virtualDisplay?.surface = inputSurface
                             sendLog("Tryb 2. ekranu aktywny (${width}x${height} @ ${targetFps}fps, ID=${createdDisplay.displayId})")
                         } catch (e: Exception) {
                             sendLog("Błąd pulpitu 2. ekranu: ${e.message}")

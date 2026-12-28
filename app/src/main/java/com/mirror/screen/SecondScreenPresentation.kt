@@ -30,8 +30,9 @@ class SecondScreenPresentation(
     private var appsList: List<ResolveInfo> = emptyList()
 
     override fun onCreate(savedInstanceState: Bundle?) {
-
+        window?.addFlags(WindowManager.LayoutParams.FLAG_HARDWARE_ACCELERATED)
         super.onCreate(savedInstanceState)
+
 
         val root = LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
