@@ -85,6 +85,11 @@ class SecondScreenPresentation(
         root.addView(navBar)
 
         setContentView(root)
+                setContentView(root)
+        window?.setLayout(
+            ViewGroup.LayoutParams.MATCH_PARENT,
+            ViewGroup.LayoutParams.MATCH_PARENT
+        )
     }
 
     private fun loadInstalledApps() {
