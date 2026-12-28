@@ -1,5 +1,6 @@
 package com.mirror.screen
 
+import android.annotation.SuppressLint
 import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
@@ -11,6 +12,10 @@ import android.content.pm.ServiceInfo
 import android.content.res.Configuration
 import android.hardware.display.DisplayManager
 import android.hardware.display.VirtualDisplay
+import android.media.AudioAttributes
+import android.media.AudioFormat
+import android.media.AudioPlaybackCaptureConfiguration
+import android.media.AudioRecord
 import android.media.MediaCodec
 import android.media.MediaCodecInfo
 import android.media.MediaFormat
@@ -32,12 +37,14 @@ class ScreenCaptureService : Service() {
     private var mediaProjection: MediaProjection? = null
     private var virtualDisplay: VirtualDisplay? = null
     private var encoder: MediaCodec? = null
+    private var audioRecord: AudioRecord? = null
     private val isRunning = AtomicBoolean(false)
     private val restartEncoderFlag = AtomicBoolean(false)
 
-    private var qualityPreset = 1 // 0=720p, 1=1080p, 2=1280p, 3=Manual
+    private var qualityPreset = 1
     private var customWidth = 0
     private var customHeight = 0
+    private var sendAudio = true
 
     companion object {
         const val EXTRA_RESULT_CODE = "result_code"
@@ -46,10 +53,12 @@ class ScreenCaptureService : Service() {
         const val EXTRA_QUALITY = "quality"
         const val EXTRA_CUSTOM_W = "custom_w"
         const val EXTRA_CUSTOM_H = "custom_h"
+        const val EXTRA_SEND_AUDIO = "send_audio"
         const val ACTION_STOP = "com.mirror.screen.STOP_STREAM"
         const val ACTION_LOG = "com.mirror.screen.LOG"
         const val EXTRA_LOG_MSG = "msg"
         const val PORT = 5000
+        const val AUDIO_PORT = 5002
     }
 
     private fun sendLog(msg: String) {
@@ -119,6 +128,7 @@ class ScreenCaptureService : Service() {
         qualityPreset = intent.getIntExtra(EXTRA_QUALITY, 1)
         customWidth = intent.getIntExtra(EXTRA_CUSTOM_W, 0)
         customHeight = intent.getIntExtra(EXTRA_CUSTOM_H, 0)
+        sendAudio = intent.getBooleanExtra(EXTRA_SEND_AUDIO, true)
 
         if (resultData != null && !isRunning.getAndSet(true)) {
             try {
@@ -133,8 +143,11 @@ class ScreenCaptureService : Service() {
                     }
                 }, Handler(Looper.getMainLooper()))
 
-                sendLog("Łączę z tabletem ($targetIp:$PORT)...")
+                sendLog("Łączę z tabletem ($targetIp)...")
                 Thread { streamScreen(targetIp) }.start()
+                if (sendAudio) {
+                    Thread { streamAudio(targetIp) }.start()
+                }
             } catch (e: Exception) {
                 sendLog("BŁĄD MediaProjection: ${e.message}")
                 isRunning.set(false)
@@ -144,7 +157,60 @@ class ScreenCaptureService : Service() {
 
         return START_NOT_STICKY
     }
-    
+    @SuppressLint("MissingPermission")
+    private fun streamAudio(targetIp: String) {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q || mediaProjection == null) return
+        var audioSocket: Socket? = null
+        try {
+            val sampleRate = 48000
+            val channelConfig = AudioFormat.CHANNEL_IN_STEREO
+            val audioFormat = AudioFormat.ENCODING_PCM_16BIT
+            val minBufSize = AudioRecord.getMinBufferSize(sampleRate, channelConfig, audioFormat)
+
+            val config = AudioPlaybackCaptureConfiguration.Builder(mediaProjection!!)
+                .addMatchingUsage(AudioAttributes.USAGE_MEDIA)
+                .addMatchingUsage(AudioAttributes.USAGE_GAME)
+                .addMatchingUsage(AudioAttributes.USAGE_UNKNOWN)
+                .build()
+
+            audioRecord = AudioRecord.Builder()
+                .setAudioPlaybackCaptureConfig(config)
+                .setAudioFormat(
+                    AudioFormat.Builder()
+                        .setEncoding(audioFormat)
+                        .setSampleRate(sampleRate)
+                        .setChannelMask(channelConfig)
+                        .build()
+                )
+                .setBufferSizeInBytes(minBufSize * 2)
+                .build()
+
+            audioSocket = Socket()
+            audioSocket.tcpNoDelay = true
+            audioSocket.connect(InetSocketAddress(targetIp, AUDIO_PORT), 5000)
+            val out = audioSocket.getOutputStream()
+
+            audioRecord?.startRecording()
+            sendLog("Strumień audio aktywny (48kHz Stereo).")
+
+            val buffer = ByteArray(2048)
+            while (isRunning.get()) {
+                val read = audioRecord?.read(buffer, 0, buffer.size) ?: -1
+                if (read > 0) {
+                    out.write(buffer, 0, read)
+                }
+            }
+        } catch (e: Exception) {
+            sendLog("Audio zatrzymane: ${e.message}")
+        } finally {
+            try {
+                audioRecord?.stop()
+                audioRecord?.release()
+                audioSocket?.close()
+            } catch (_: Exception) {}
+        }
+    }
+
     private fun calculateTargetSize(): Pair<Int, Int> {
         val wm = getSystemService(Context.WINDOW_SERVICE) as WindowManager
         val metrics = DisplayMetrics()
@@ -161,7 +227,6 @@ class ScreenCaptureService : Service() {
             return Pair((w / 16) * 16, (h / 16) * 16)
         }
 
-        // Standardowe szerokości akceptowane przez każdy dekoder sprzętowy bez błędu stride
         val targetShortSide = when (qualityPreset) {
             0 -> 720
             1 -> 1080
@@ -228,7 +293,7 @@ class ScreenCaptureService : Service() {
                     inputSurface, null, null
                 )
 
-                sendLog("Transmisja aktywna: ${width}x${height} @ 60fps")
+                sendLog("Transmisja wideo: ${width}x${height} @ 60fps")
 
                 val bufferInfo = MediaCodec.BufferInfo()
                 while (isRunning.get() && !restartEncoderFlag.get()) {
@@ -283,6 +348,8 @@ class ScreenCaptureService : Service() {
             virtualDisplay?.release()
             encoder?.stop()
             encoder?.release()
+            audioRecord?.stop()
+            audioRecord?.release()
             mediaProjection?.stop()
         } catch (_: Exception) {}
         super.onDestroy()

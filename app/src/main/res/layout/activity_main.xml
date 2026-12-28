@@ -4,7 +4,6 @@
     android:layout_height="match_parent"
     android:background="#000000">
 
-    <!-- Wyśrodkowany podgląd dla Tabletu (bez rozciągania!) -->
     <SurfaceView
         android:id="@+id/surfaceView"
         android:layout_width="match_parent"
@@ -12,7 +11,6 @@
         android:layout_gravity="center"
         android:visibility="gone" />
 
-    <!-- Panel sterowania i logów -->
     <LinearLayout
         android:id="@+id/controlPanel"
         android:layout_width="match_parent"
@@ -29,7 +27,29 @@
             android:textStyle="bold"
             android:layout_marginBottom="8dp"/>
 
-        <!-- Wybór jakości / rozdzielczości -->
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="horizontal"
+            android:gravity="center_vertical"
+            android:layout_marginBottom="6dp">
+
+            <TextView
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:text="Jakość: "
+                android:textColor="#CCCCCC"
+                android:textSize="14sp"/>
+
+            <Spinner
+                android:id="@+id/spinnerQuality"
+                android:layout_width="match_parent"
+                android:layout_height="42dp"
+                android:theme="@style/ThemeOverlay.Material3.Dark"
+                android:background="#2A2A2A" />
+        </LinearLayout>
+
+        <!-- Opcje dodatkowe: Dźwięk i Dotyk -->
         <LinearLayout
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
@@ -37,42 +57,44 @@
             android:gravity="center_vertical"
             android:layout_marginBottom="8dp">
 
-            <TextView
-                android:layout_width="wrap_content"
+            <CheckBox
+                android:id="@+id/cbSendAudio"
+                android:layout_width="0dp"
                 android:layout_height="wrap_content"
-                android:text="Jakość obrazu: "
-                android:textColor="#CCCCCC"
-                android:textSize="14sp"/>
+                android:layout_weight="1"
+                android:text="Przesyłaj dźwięk"
+                android:textColor="#FFFFFF"
+                android:checked="true" />
 
-            <Spinner
-                android:id="@+id/spinnerQuality"
-                android:layout_width="match_parent"
-                android:layout_height="44dp"
-                android:theme="@style/ThemeOverlay.Material3.Dark"
-                android:background="#2A2A2A" />
+            <Button
+                android:id="@+id/btnEnableTouch"
+                android:layout_width="wrap_content"
+                android:layout_height="40dp"
+                android:textSize="12sp"
+                android:backgroundTint="#455A64"
+                android:text="Włącz dotyk (Ułatwienia)" />
         </LinearLayout>
 
         <Button
             android:id="@+id/btnSenderP2p"
             android:layout_width="match_parent"
-            android:layout_height="48dp"
+            android:layout_height="46dp"
             android:text="1. Telefon -> Wi-Fi Direct (P2P)" />
 
         <Button
             android:id="@+id/btnSenderWifi"
             android:layout_width="match_parent"
-            android:layout_height="48dp"
+            android:layout_height="46dp"
             android:layout_marginTop="6dp"
             android:text="2. Telefon -> Wi-Fi / Hotspot (IP)" />
 
         <Button
             android:id="@+id/btnSenderUsb"
             android:layout_width="match_parent"
-            android:layout_height="48dp"
+            android:layout_height="46dp"
             android:layout_marginTop="6dp"
             android:text="3. Telefon -> Kabel USB (Tethering)" />
 
-        <!-- Przyciski Zatrzymaj / Wznów -->
         <LinearLayout
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
@@ -82,7 +104,7 @@
             <Button
                 android:id="@+id/btnStopStream"
                 android:layout_width="0dp"
-                android:layout_height="48dp"
+                android:layout_height="46dp"
                 android:layout_weight="1"
                 android:backgroundTint="#C62828"
                 android:text="Zatrzymaj" />
@@ -90,7 +112,7 @@
             <Button
                 android:id="@+id/btnResumeStream"
                 android:layout_width="0dp"
-                android:layout_height="48dp"
+                android:layout_height="46dp"
                 android:layout_weight="1"
                 android:layout_marginStart="8dp"
                 android:backgroundTint="#1565C0"
@@ -100,8 +122,8 @@
         <Button
             android:id="@+id/btnReceiver"
             android:layout_width="match_parent"
-            android:layout_height="54dp"
-            android:layout_marginTop="10dp"
+            android:layout_height="52dp"
+            android:layout_marginTop="8dp"
             android:backgroundTint="#2E7D32"
             android:text="Tryb: TABLET (Odbiornik)" />
 
@@ -111,7 +133,7 @@
             android:text="Logi diagnostyczne:"
             android:textColor="#CCCCCC"
             android:textStyle="bold"
-            android:layout_marginTop="10dp"/>
+            android:layout_marginTop="8dp"/>
 
         <ScrollView
             android:layout_width="match_parent"

@@ -1,12 +1,16 @@
 package com.mirror.screen
 
 import android.Manifest
+import android.annotation.SuppressLint
 import android.app.Activity
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
 import android.content.pm.PackageManager
+import android.media.AudioAttributes
+import android.media.AudioFormat
+import android.media.AudioTrack
 import android.media.MediaCodec
 import android.media.MediaFormat
 import android.media.projection.MediaProjectionManager
@@ -16,6 +20,7 @@ import android.os.Bundle
 import android.provider.Settings
 import android.text.InputType
 import android.view.Gravity
+import android.view.MotionEvent
 import android.view.SurfaceHolder
 import android.view.SurfaceView
 import android.view.View
@@ -23,6 +28,7 @@ import android.view.WindowManager
 import android.widget.AdapterView
 import android.widget.ArrayAdapter
 import android.widget.Button
+import android.widget.CheckBox
 import android.widget.EditText
 import android.widget.FrameLayout
 import android.widget.LinearLayout
@@ -33,7 +39,10 @@ import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.ContextCompat
 import java.io.DataInputStream
+import java.io.DataOutputStream
+import java.net.InetSocketAddress
 import java.net.ServerSocket
+import java.net.Socket
 
 class MainActivity : AppCompatActivity() {
 
@@ -41,6 +50,7 @@ class MainActivity : AppCompatActivity() {
     private lateinit var surfaceView: SurfaceView
     private lateinit var controlPanel: LinearLayout
     private lateinit var spinnerQuality: Spinner
+    private lateinit var cbSendAudio: CheckBox
 
     private var wifiDirectHelper: WifiDirectHelper? = null
     private var targetIpAddress: String = ""
@@ -49,6 +59,9 @@ class MainActivity : AppCompatActivity() {
     private var selectedQuality = 1
     private var manualWidth = 1080
     private var manualHeight = 2352
+
+    private var touchOutputStream: DataOutputStream? = null
+    private var touchSocket: Socket? = null
 
     private var deviceDialog: AlertDialog? = null
     private val discoveredDevices = mutableListOf<WifiP2pDevice>()
@@ -75,7 +88,7 @@ class MainActivity : AppCompatActivity() {
         ActivityResultContracts.StartActivityForResult()
     ) { result ->
         if (result.resultCode == Activity.RESULT_OK && result.data != null) {
-            log("Uruchamiam usługę przesyłania do $targetIpAddress...")
+            log("Uruchamiam przesyłanie do $targetIpAddress...")
             val serviceIntent = Intent(this, ScreenCaptureService::class.java).apply {
                 putExtra(ScreenCaptureService.EXTRA_RESULT_CODE, result.resultCode)
                 putExtra(ScreenCaptureService.EXTRA_DATA, result.data)
@@ -83,6 +96,7 @@ class MainActivity : AppCompatActivity() {
                 putExtra(ScreenCaptureService.EXTRA_QUALITY, selectedQuality)
                 putExtra(ScreenCaptureService.EXTRA_CUSTOM_W, manualWidth)
                 putExtra(ScreenCaptureService.EXTRA_CUSTOM_H, manualHeight)
+                putExtra(ScreenCaptureService.EXTRA_SEND_AUDIO, cbSendAudio.isChecked)
             }
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
                 startForegroundService(serviceIntent)
@@ -103,9 +117,16 @@ class MainActivity : AppCompatActivity() {
         surfaceView = findViewById(R.id.surfaceView)
         controlPanel = findViewById(R.id.controlPanel)
         spinnerQuality = findViewById(R.id.spinnerQuality)
+        cbSendAudio = findViewById(R.id.cbSendAudio)
 
         setupQualitySpinner()
+        setupTouchForwarding()
         deviceListAdapter = ArrayAdapter(this, android.R.layout.simple_list_item_1, mutableListOf())
+
+        findViewById<Button>(R.id.btnEnableTouch).setOnClickListener {
+            log("Otwieram Ułatwienia dostępu — włącz 'ScreenMirror' na liście.")
+            startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
+        }
 
         findViewById<Button>(R.id.btnSenderP2p).setOnClickListener { startSenderP2pMode() }
         findViewById<Button>(R.id.btnSenderWifi).setOnClickListener {
@@ -136,6 +157,35 @@ class MainActivity : AppCompatActivity() {
             registerReceiver(logReceiver, filter, Context.RECEIVER_NOT_EXPORTED)
         } else {
             registerReceiver(logReceiver, filter)
+        }
+    }
+    @SuppressLint("ClickableViewAccessibility")
+    private fun setupTouchForwarding() {
+        surfaceView.setOnTouchListener { v, event ->
+            val out = touchOutputStream ?: return@setOnTouchListener false
+            if (v.width == 0 || v.height == 0) return@setOnTouchListener false
+
+            val action = when (event.actionMasked) {
+                MotionEvent.ACTION_DOWN -> 0
+                MotionEvent.ACTION_MOVE -> 1
+                MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> 2
+                else -> return@setOnTouchListener true
+            }
+
+            val normX = (event.x / v.width.toFloat()).coerceIn(0f, 1f)
+            val normY = (event.y / v.height.toFloat()).coerceIn(0f, 1f)
+
+            Thread {
+                try {
+                    synchronized(out) {
+                        out.writeInt(action)
+                        out.writeFloat(normX)
+                        out.writeFloat(normY)
+                        out.flush()
+                    }
+                } catch (_: Exception) {}
+            }.start()
+            true
         }
     }
 
@@ -189,6 +239,7 @@ class MainActivity : AppCompatActivity() {
             .setNegativeButton("Anuluj") { _, _ -> spinnerQuality.setSelection(1) }
             .show()
     }
+
     private fun startSenderP2pMode() {
         log("Uruchamiam tryb Wi-Fi Direct...")
         showDevicePickerDialog()
@@ -257,6 +308,9 @@ class MainActivity : AppCompatActivity() {
 
     private fun requestScreenCapture(ip: String) {
         targetIpAddress = ip
+        if (RemoteControlService.instance == null) {
+            log("WSKAZÓWKA: Włącz dotyk w Ułatwieniach dostępu, aby sterować z tabletu.")
+        }
         val mpManager = getSystemService(Context.MEDIA_PROJECTION_SERVICE) as MediaProjectionManager
         screenCaptureLauncher.launch(mpManager.createScreenCaptureIntent())
     }
@@ -280,7 +334,6 @@ class MainActivity : AppCompatActivity() {
             .setCancelable(false)
             .show()
     }
-
     private fun startReceiverMode() {
         log("Uruchamiam tryb ODBIORNIKA (Tablet)...")
         log("--- TWOJE ADRESY IP ---")
@@ -298,16 +351,20 @@ class MainActivity : AppCompatActivity() {
 
         if (!isServerRunning) {
             isServerRunning = true
+            startAudioReceiverServer()
             Thread {
                 var serverSocket: ServerSocket? = null
                 try {
                     serverSocket = ServerSocket(ScreenCaptureService.PORT)
-                    log("Serwer wideo gotowy (port ${ScreenCaptureService.PORT})...")
+                    log("Serwer wideo i audio gotowy...")
 
                     while (isServerRunning) {
                         val client = serverSocket.accept()
                         client.tcpNoDelay = true
-                        log("Połączono z nadajnikiem: ${client.inetAddress.hostAddress}")
+                        val senderIp = client.inetAddress.hostAddress ?: ""
+                        log("Połączono z nadajnikiem: $senderIp")
+
+                        connectTouchBackChannel(senderIp)
 
                         runOnUiThread {
                             controlPanel.visibility = View.GONE
@@ -318,6 +375,9 @@ class MainActivity : AppCompatActivity() {
                             Thread.sleep(20)
                         }
                         decodeStreamToSurface(DataInputStream(client.getInputStream()), surfaceView.holder)
+
+                        try { touchSocket?.close() } catch (_: Exception) {}
+                        touchOutputStream = null
 
                         runOnUiThread {
                             surfaceView.visibility = View.GONE
@@ -334,6 +394,87 @@ class MainActivity : AppCompatActivity() {
             }.start()
         }
     }
+
+    private fun connectTouchBackChannel(senderIp: String) {
+        Thread {
+            try {
+                touchSocket?.close()
+                val sock = Socket()
+                sock.tcpNoDelay = true
+                sock.connect(InetSocketAddress(senderIp, RemoteControlService.TOUCH_PORT), 3000)
+                touchSocket = sock
+                touchOutputStream = DataOutputStream(sock.getOutputStream())
+                log("Kanał dotyku połączony z telefonem!")
+            } catch (_: Exception) {
+                log("Kanał dotyku nieaktywny (włącz Ułatwienia dostępu na telefonie).")
+            }
+        }.start()
+    }
+
+    private fun startAudioReceiverServer() {
+        Thread {
+            var audioServer: ServerSocket? = null
+            try {
+                audioServer = ServerSocket(ScreenCaptureService.AUDIO_PORT)
+                while (isServerRunning) {
+                    val client = audioServer.accept()
+                    client.tcpNoDelay = true
+                    Thread { playAudioStream(client) }.start()
+                }
+            } catch (_: Exception) {
+            } finally {
+                try { audioServer?.close() } catch (_: Exception) {}
+            }
+        }.start()
+    }
+
+    private fun playAudioStream(client: Socket) {
+        val sampleRate = 48000
+        val minBuf = AudioTrack.getMinBufferSize(
+            sampleRate, AudioFormat.CHANNEL_OUT_STEREO, AudioFormat.ENCODING_PCM_16BIT
+        )
+        val audioTrack = AudioTrack.Builder()
+            .setAudioAttributes(
+                AudioAttributes.Builder()
+                    .setUsage(AudioAttributes.USAGE_MEDIA)
+                    .setContentType(AudioAttributes.CONTENT_TYPE_MOVIE)
+                    .build()
+            )
+            .setAudioFormat(
+                AudioFormat.Builder()
+                    .setEncoding(AudioFormat.ENCODING_PCM_16BIT)
+                    .setSampleRate(sampleRate)
+                    .setChannelMask(AudioFormat.CHANNEL_OUT_STEREO)
+                    .build()
+            )
+            .setBufferSizeInBytes(minBuf * 2)
+            .setTransferMode(AudioTrack.MODE_STREAM)
+            .apply {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                    setPerformanceMode(AudioTrack.PERFORMANCE_MODE_LOW_LATENCY)
+                }
+            }
+            .build()
+
+        audioTrack.play()
+        try {
+            val input = client.getInputStream()
+            val buffer = ByteArray(2048)
+            while (isServerRunning) {
+                val read = input.read(buffer)
+                if (read <= 0) break
+                audioTrack.write(buffer, 0, read)
+            }
+        } catch (_: Exception) {
+        } finally {
+            try {
+                audioTrack.stop()
+                audioTrack.release()
+                client.close()
+            } catch (_: Exception) {}
+        }
+    }
+
     private fun adjustSurfaceAspectRatio(videoW: Int, videoH: Int) {
         runOnUiThread {
             val rootView = surfaceView.parent as View
@@ -437,6 +578,7 @@ class MainActivity : AppCompatActivity() {
     override fun onDestroy() {
         isServerRunning = false
         try { unregisterReceiver(logReceiver) } catch (_: Exception) {}
+        try { touchSocket?.close() } catch (_: Exception) {}
         deviceDialog?.dismiss()
         wifiDirectHelper?.stop()
         super.onDestroy()
