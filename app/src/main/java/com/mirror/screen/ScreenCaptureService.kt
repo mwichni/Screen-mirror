@@ -264,6 +264,7 @@ class ScreenCaptureService : Service() {
             else -> 12_000_000
         }
     }
+    
     private fun streamScreen(targetIp: String) {
         var socket: Socket? = null
         try {
@@ -272,6 +273,7 @@ class ScreenCaptureService : Service() {
             socket.connect(InetSocketAddress(targetIp, PORT), 5000)
             val outputStream = DataOutputStream(socket.getOutputStream())
             val dpi = if (extendMode) 320 else resources.displayMetrics.densityDpi
+            val displayManager = getSystemService(Context.DISPLAY_SERVICE) as DisplayManager
 
             while (isRunning.get()) {
                 restartEncoderFlag.set(false)
@@ -282,10 +284,13 @@ class ScreenCaptureService : Service() {
                 outputStream.writeInt(height)
                 outputStream.flush()
 
+                // Dla natywnego 2.8K (2880x1792) użyj 30 FPS dla stabilności enkodera, dla reszty 60 FPS
+                val targetFps = if (extendMode && qualityPreset == 2) 30 else 60
+
                 val format = MediaFormat.createVideoFormat(MediaFormat.MIMETYPE_VIDEO_AVC, width, height).apply {
                     setInteger(MediaFormat.KEY_COLOR_FORMAT, MediaCodecInfo.CodecCapabilities.COLOR_FormatSurface)
                     setInteger(MediaFormat.KEY_BIT_RATE, getTargetBitrate())
-                    setInteger(MediaFormat.KEY_FRAME_RATE, 60)
+                    setInteger(MediaFormat.KEY_FRAME_RATE, targetFps)
                     setInteger(MediaFormat.KEY_I_FRAME_INTERVAL, 1)
                     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
                         setInteger(MediaFormat.KEY_LOW_LATENCY, 1)
@@ -299,18 +304,25 @@ class ScreenCaptureService : Service() {
                 val inputSurface = encoder!!.createInputSurface()
                 encoder!!.start()
 
-                val flags = if (extendMode) {
-                    DisplayManager.VIRTUAL_DISPLAY_FLAG_PRESENTATION or
+                if (extendMode) {
+                    // Tworzymy niezależny monitor zewnętrzny przez DisplayManager (nie przez MediaProjection!)
+                    val flags = DisplayManager.VIRTUAL_DISPLAY_FLAG_PRESENTATION or
                         DisplayManager.VIRTUAL_DISPLAY_FLAG_OWN_CONTENT_ONLY or
                         DisplayManager.VIRTUAL_DISPLAY_FLAG_PUBLIC
-                } else {
-                    DisplayManager.VIRTUAL_DISPLAY_FLAG_AUTO_MIRROR
-                }
 
-                virtualDisplay = mediaProjection?.createVirtualDisplay(
-                    if (extendMode) "SecondMonitorDisplay" else "ScreenMirrorDisplay",
-                    width, height, dpi, flags, inputSurface, null, null
-                )
+                    virtualDisplay = displayManager.createVirtualDisplay(
+                        "SecondMonitorDisplay",
+                        width, height, dpi, inputSurface, flags
+                    )
+                } else {
+                    // Klasyczne klonowanie ekranu telefonu przez MediaProjection
+                    virtualDisplay = mediaProjection?.createVirtualDisplay(
+                        "ScreenMirrorDisplay",
+                        width, height, dpi,
+                        DisplayManager.VIRTUAL_DISPLAY_FLAG_AUTO_MIRROR,
+                        inputSurface, null, null
+                    )
+                }
 
                 val createdDisplay = virtualDisplay?.display
                 if (extendMode && createdDisplay != null) {
@@ -322,14 +334,14 @@ class ScreenCaptureService : Service() {
                                 RemoteControlService.instance?.triggerBackOnSecondaryDisplay()
                             }
                             presentation?.show()
-                            sendLog("Tryb 2. ekranu aktywny (${width}x${height}, ID=${createdDisplay.displayId})")
+                            sendLog("Tryb 2. ekranu aktywny (${width}x${height} @ ${targetFps}fps, ID=${createdDisplay.displayId})")
                         } catch (e: Exception) {
                             sendLog("Błąd pulpitu 2. ekranu: ${e.message}")
                         }
                     }
                 } else {
                     RemoteControlService.activeDisplayId = Display.DEFAULT_DISPLAY
-                    sendLog("Klonowanie ekranu aktywne: ${width}x${height} @ 60fps")
+                    sendLog("Klonowanie ekranu aktywne: ${width}x${height} @ ${targetFps}fps")
                 }
 
                 val bufferInfo = MediaCodec.BufferInfo()
