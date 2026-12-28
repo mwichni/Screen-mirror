@@ -39,7 +39,7 @@ class ScreenCaptureService : Service() {
     private var virtualDisplay: VirtualDisplay? = null
     private var encoder: MediaCodec? = null
     private var audioRecord: AudioRecord? = null
-    private var presentation: SecondScreenPresentation? = null
+    //private var presentation: SecondScreenPresentation? = null
 
     private val isRunning = AtomicBoolean(false)
     private val restartEncoderFlag = AtomicBoolean(false)
@@ -309,7 +309,7 @@ class ScreenCaptureService : Service() {
 
                     virtualDisplay = displayManager.createVirtualDisplay(
                         "SecondMonitorDisplay",
-                        width, height, dpi, null, flags
+                        width, height, dpi, inputSurface, flags
                     )
                 } else {
                     virtualDisplay = mediaProjection?.createVirtualDisplay(
@@ -323,21 +323,22 @@ class ScreenCaptureService : Service() {
                 val createdDisplay = virtualDisplay?.display
                 if (extendMode && createdDisplay != null) {
                     RemoteControlService.activeDisplayId = createdDisplay.displayId
-                    Handler(Looper.getMainLooper()).post {
+                    Handler(Looper.getMainLooper()).postDelayed({
                         try {
-                            presentation?.dismiss()
-                            val displayCtx = createDisplayContext(createdDisplay)
-                            val themedCtx = android.view.ContextThemeWrapper(displayCtx, R.style.Theme_ScreenMirror)
-                            presentation = SecondScreenPresentation(themedCtx, createdDisplay) {
-                                RemoteControlService.instance?.triggerBackOnSecondaryDisplay()
+                            val launchIntent = Intent(this, SecondScreenActivity::class.java).apply {
+                                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_MULTIPLE_TASK)
                             }
-                            presentation?.show()
-                            virtualDisplay?.surface = inputSurface
-                            sendLog("Tryb 2. ekranu aktywny (${width}x${height} @ ${targetFps}fps, ID=${createdDisplay.displayId})")
+                            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                                val options = android.app.ActivityOptions.makeBasic().apply {
+                                    launchDisplayId = createdDisplay.displayId
+                                }
+                                startActivity(launchIntent, options.toBundle())
+                            }
+                            sendLog("Uruchomiono pulpit 2. ekranu (${width}x${height} @ ${targetFps}fps, ID=${createdDisplay.displayId})")
                         } catch (e: Exception) {
-                            sendLog("Błąd pulpitu 2. ekranu: ${e.message}")
+                            sendLog("Błąd startu 2. ekranu: ${e.message}")
                         }
-                    }
+                    }, 200)
                 } else {
                     RemoteControlService.activeDisplayId = Display.DEFAULT_DISPLAY
                     sendLog("Klonowanie ekranu aktywne: ${width}x${height} @ ${targetFps}fps")
@@ -374,9 +375,6 @@ class ScreenCaptureService : Service() {
         } finally {
             isRunning.set(false)
             RemoteControlService.activeDisplayId = Display.DEFAULT_DISPLAY
-            Handler(Looper.getMainLooper()).post {
-                try { presentation?.dismiss() } catch (_: Exception) {}
-            }
             try { socket?.close() } catch (_: Exception) {}
             stopSelf()
         }
@@ -398,7 +396,7 @@ class ScreenCaptureService : Service() {
         isRunning.set(false)
         RemoteControlService.activeDisplayId = Display.DEFAULT_DISPLAY
         Handler(Looper.getMainLooper()).post {
-            try { presentation?.dismiss() } catch (_: Exception) {}
+            //try { presentation?.dismiss() } catch (_: Exception) {}
         }
         try {
             virtualDisplay?.release()
