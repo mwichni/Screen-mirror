@@ -88,7 +88,11 @@ class SecondScreenPresentation(
             text = "◀ Wstecz (2. ekran)"
             setTextColor(Color.WHITE)
             setBackgroundColor(Color.parseColor("#383838"))
-            setOnClickListener { onBackPressedAction() }
+            setOnClickListener {
+                if (!ShizukuHelper.sendBackKeyToDisplay(targetDisplay.displayId)) {
+                    onBackPressedAction()
+                }
+            }
         }
         navBar.addView(btnBack)
         root.addView(navBar)
@@ -111,10 +115,13 @@ class SecondScreenPresentation(
     }
 
     private fun launchAppOnThisDisplay(resolveInfo: ResolveInfo) {
+        val pkg = resolveInfo.activityInfo.packageName
+        if (ShizukuHelper.launchAppOnDisplay(context, pkg, targetDisplay.displayId)) {
+            return
+        }
         val pm = context.packageManager
-        val launchIntent = pm.getLaunchIntentForPackage(resolveInfo.activityInfo.packageName) ?: return
+        val launchIntent = pm.getLaunchIntentForPackage(pkg) ?: return
         launchIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_MULTIPLE_TASK)
-
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             val options = ActivityOptions.makeBasic().apply {
                 launchDisplayId = targetDisplay.displayId

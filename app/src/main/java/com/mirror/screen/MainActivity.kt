@@ -8,6 +8,7 @@ import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
 import android.content.pm.PackageManager
+import android.content.res.Configuration
 import android.media.AudioAttributes
 import android.media.AudioFormat
 import android.media.AudioTrack
@@ -60,6 +61,8 @@ class MainActivity : AppCompatActivity() {
     private var selectedQuality = 1
     private var manualWidth = 1080
     private var manualHeight = 2352
+    private var lastVideoW = 0
+    private var lastVideoH = 0
 
     private var touchOutputStream: DataOutputStream? = null
     private var touchSocket: Socket? = null
@@ -175,6 +178,10 @@ class MainActivity : AppCompatActivity() {
         findViewById<Button>(R.id.btnReceiver).setOnClickListener { startReceiverMode() }
 
         checkAndRequestPermissions()
+
+        if (ShizukuHelper.isAvailable() && !ShizukuHelper.hasPermission()) {
+            ShizukuHelper.requestPermission()
+        }
 
         val filter = IntentFilter(ScreenCaptureService.ACTION_LOG).apply {
             addAction("com.mirror.screen.SHOW_PRESENTATION")
@@ -413,6 +420,8 @@ class MainActivity : AppCompatActivity() {
 
                         try { touchSocket?.close() } catch (_: Exception) {}
                         touchOutputStream = null
+                        lastVideoW = 0
+                        lastVideoH = 0
 
                         runOnUiThread {
                             surfaceView.visibility = View.GONE
@@ -509,8 +518,9 @@ class MainActivity : AppCompatActivity() {
             } catch (_: Exception) {}
         }
     }
-
     private fun adjustSurfaceAspectRatio(videoW: Int, videoH: Int) {
+        lastVideoW = videoW
+        lastVideoH = videoH
         runOnUiThread {
             val rootView = surfaceView.parent as View
             val screenW = rootView.width
@@ -589,6 +599,13 @@ class MainActivity : AppCompatActivity() {
                 decoder?.stop()
                 decoder?.release()
             } catch (_: Exception) {}
+        }
+    }
+
+    override fun onConfigurationChanged(newConfig: Configuration) {
+        super.onConfigurationChanged(newConfig)
+        if (lastVideoW > 0 && lastVideoH > 0) {
+            surfaceView.post { adjustSurfaceAspectRatio(lastVideoW, lastVideoH) }
         }
     }
 
