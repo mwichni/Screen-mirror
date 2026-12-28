@@ -105,6 +105,18 @@ class MainActivity : AppCompatActivity() {
         }
 
         checkAndRequestPermissions()
+                val logReceiver = object : android.content.BroadcastReceiver() {
+            override fun onReceive(context: Context?, intent: Intent?) {
+                val msg = intent?.getStringExtra(ScreenCaptureService.EXTRA_LOG_MSG)
+                if (msg != null) log(msg)
+            }
+        }
+        val filter = android.content.IntentFilter(ScreenCaptureService.ACTION_LOG)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            registerReceiver(logReceiver, filter, Context.RECEIVER_NOT_EXPORTED)
+        } else {
+            registerReceiver(logReceiver, filter)
+        }
     }
 
     private fun startSenderP2pMode() {
@@ -271,7 +283,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun decodeStreamToSurface(inputStream: DataInputStream, holder: SurfaceHolder) {
-        val format = MediaFormat.createVideoFormat(MediaFormat.MIMETYPE_VIDEO_AVC, 720, 1600).apply {
+        val format = MediaFormat.createVideoFormat(MediaFormat.MIMETYPE_VIDEO_AVC, 720, 1280).apply {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
                 setInteger(MediaFormat.KEY_LOW_LATENCY, 1)
             }

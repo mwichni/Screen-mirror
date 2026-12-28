@@ -15,7 +15,9 @@ import android.media.MediaFormat
 import android.media.projection.MediaProjection
 import android.media.projection.MediaProjectionManager
 import android.os.Build
+import android.os.Handler
 import android.os.IBinder
+import android.os.Looper
 import java.io.DataOutputStream
 import java.net.InetSocketAddress
 import java.net.Socket
@@ -32,7 +34,17 @@ class ScreenCaptureService : Service() {
         const val EXTRA_RESULT_CODE = "result_code"
         const val EXTRA_DATA = "data"
         const val EXTRA_TARGET_IP = "target_ip"
+        const val ACTION_LOG = "com.mirror.screen.LOG"
+        const val EXTRA_LOG_MSG = "msg"
         const val PORT = 5000
+    }
+
+    private fun sendLog(msg: String) {
+        val intent = Intent(ACTION_LOG).apply {
+            setPackage(packageName)
+            putExtra(EXTRA_LOG_MSG, msg)
+        }
+        sendBroadcast(intent)
     }
 
     override fun onBind(intent: Intent?): IBinder? = null
@@ -47,10 +59,16 @@ class ScreenCaptureService : Service() {
             .setSmallIcon(R.drawable.ic_launcher)
             .build()
 
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-            startForeground(1, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION)
-        } else {
-            startForeground(1, notification)
+        try {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                startForeground(1, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION)
+            } else {
+                startForeground(1, notification)
+            }
+        } catch (e: Exception) {
+            sendLog("BŁĄD startForeground: ${e.message}")
+            stopSelf()
+            return START_NOT_STICKY
         }
 
         val resultCode = intent.getIntExtra(EXTRA_RESULT_CODE, -1)
@@ -63,9 +81,26 @@ class ScreenCaptureService : Service() {
         val targetIp = intent.getStringExtra(EXTRA_TARGET_IP) ?: "192.168.49.1"
 
         if (resultData != null && !isRunning.getAndSet(true)) {
-            val mpManager = getSystemService(Context.MEDIA_PROJECTION_SERVICE) as MediaProjectionManager
-            mediaProjection = mpManager.getMediaProjection(resultCode, resultData)
-            Thread { streamScreen(targetIp) }.start()
+            try {
+                val mpManager = getSystemService(Context.MEDIA_PROJECTION_SERVICE) as MediaProjectionManager
+                mediaProjection = mpManager.getMediaProjection(resultCode, resultData)
+
+                // Obowiązkowe w Androidzie 14+ (API 34+) przed utworzeniem VirtualDisplay
+                mediaProjection?.registerCallback(object : MediaProjection.Callback() {
+                    override fun onStop() {
+                        sendLog("System zatrzymał przechwytywanie ekranu.")
+                        isRunning.set(false)
+                        stopSelf()
+                    }
+                }, Handler(Looper.getMainLooper()))
+
+                sendLog("Usługa uruchomiona. Łączę z $targetIp:$PORT...")
+                Thread { streamScreen(targetIp) }.start()
+            } catch (e: Exception) {
+                sendLog("BŁĄD MediaProjection: ${e.message}")
+                isRunning.set(false)
+                stopSelf()
+            }
         }
 
         return START_NOT_STICKY
@@ -74,19 +109,22 @@ class ScreenCaptureService : Service() {
     private fun streamScreen(targetIp: String) {
         var socket: Socket? = null
         try {
-            // Rozdzielczość zoptymalizowana pod płynność 60 FPS i niskie opóźnienie
+            socket = Socket()
+            socket.tcpNoDelay = true
+            socket.connect(InetSocketAddress(targetIp, PORT), 5000)
+            sendLog("Połączono z serwerem wideo na tablecie!")
+
+            val outputStream = DataOutputStream(socket.getOutputStream())
+
             val width = 720
-            val height = 1600
+            val height = 1280
             val dpi = resources.displayMetrics.densityDpi
 
             val format = MediaFormat.createVideoFormat(MediaFormat.MIMETYPE_VIDEO_AVC, width, height).apply {
                 setInteger(MediaFormat.KEY_COLOR_FORMAT, MediaCodecInfo.CodecCapabilities.COLOR_FormatSurface)
-                setInteger(MediaFormat.KEY_BIT_RATE, 6_000_000) // 6 Mbps
+                setInteger(MediaFormat.KEY_BIT_RATE, 4_000_000)
                 setInteger(MediaFormat.KEY_FRAME_RATE, 60)
                 setInteger(MediaFormat.KEY_I_FRAME_INTERVAL, 1)
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-                    setInteger(MediaFormat.KEY_LOW_LATENCY, 1)
-                }
             }
 
             encoder = MediaCodec.createEncoderByType(MediaFormat.MIMETYPE_VIDEO_AVC).apply {
@@ -103,10 +141,7 @@ class ScreenCaptureService : Service() {
                 inputSurface, null, null
             )
 
-            socket = Socket()
-            socket.tcpNoDelay = true // Wyłącz algorytm Nagle'a dla zerowego buforowania sieciowego
-            socket.connect(InetSocketAddress(targetIp, PORT), 5000)
-            val outputStream = DataOutputStream(socket.getOutputStream())
+            sendLog("Strumieniowanie obrazu aktywne ($width x $height)!")
 
             val bufferInfo = MediaCodec.BufferInfo()
             while (isRunning.get()) {
@@ -120,7 +155,6 @@ class ScreenCaptureService : Service() {
                         val bytes = ByteArray(bufferInfo.size)
                         encodedData.get(bytes)
 
-                        // Wyślij rozmiar ramki (4 bajty) + surowe dane H.264
                         outputStream.writeInt(bytes.size)
                         outputStream.write(bytes)
                         outputStream.flush()
@@ -129,7 +163,7 @@ class ScreenCaptureService : Service() {
                 }
             }
         } catch (e: Exception) {
-            e.printStackTrace()
+            sendLog("BŁĄD transmisji: ${e.message}")
         } finally {
             isRunning.set(false)
             try { socket?.close() } catch (_: Exception) {}
