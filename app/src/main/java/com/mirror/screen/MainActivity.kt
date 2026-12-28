@@ -110,7 +110,7 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    override fun onCreate(savedInstanceState: Bundle?) {
+        override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         setContentView(R.layout.activity_main)
@@ -121,12 +121,12 @@ class MainActivity : AppCompatActivity() {
         spinnerQuality = findViewById(R.id.spinnerQuality)
         cbSendAudio = findViewById(R.id.cbSendAudio)
         cbExtendMode = findViewById(R.id.cbExtendMode)
+
         setupQualitySpinner(false)
         cbExtendMode.setOnCheckedChangeListener { _, isChecked ->
             setupQualitySpinner(isChecked)
         }
 
-        setupQualitySpinner()
         setupTouchForwarding()
         deviceListAdapter = ArrayAdapter(this, android.R.layout.simple_list_item_1, mutableListOf())
 
@@ -166,6 +166,7 @@ class MainActivity : AppCompatActivity() {
             registerReceiver(logReceiver, filter)
         }
     }
+
     @SuppressLint("ClickableViewAccessibility")
     private fun setupTouchForwarding() {
         surfaceView.setOnTouchListener { v, event ->
