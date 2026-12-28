@@ -273,7 +273,6 @@ class ScreenCaptureService : Service() {
             socket.connect(InetSocketAddress(targetIp, PORT), 5000)
             val outputStream = DataOutputStream(socket.getOutputStream())
             val dpi = if (extendMode) 320 else resources.displayMetrics.densityDpi
-            val displayManager = getSystemService(Context.DISPLAY_SERVICE) as DisplayManager
 
             while (isRunning.get()) {
                 restartEncoderFlag.set(false)
@@ -284,7 +283,6 @@ class ScreenCaptureService : Service() {
                 outputStream.writeInt(height)
                 outputStream.flush()
 
-                // Dla natywnego 2.8K (2880x1792) użyj 30 FPS dla stabilności enkodera, dla reszty 60 FPS
                 val targetFps = if (extendMode && qualityPreset == 2) 30 else 60
 
                 val format = MediaFormat.createVideoFormat(MediaFormat.MIMETYPE_VIDEO_AVC, width, height).apply {
@@ -304,25 +302,18 @@ class ScreenCaptureService : Service() {
                 val inputSurface = encoder!!.createInputSurface()
                 encoder!!.start()
 
-                if (extendMode) {
-                    // Tworzymy niezależny monitor zewnętrzny przez DisplayManager (nie przez MediaProjection!)
-                    val flags = DisplayManager.VIRTUAL_DISPLAY_FLAG_PRESENTATION or
+                val flags = if (extendMode) {
+                    DisplayManager.VIRTUAL_DISPLAY_FLAG_PRESENTATION or
                         DisplayManager.VIRTUAL_DISPLAY_FLAG_OWN_CONTENT_ONLY or
                         DisplayManager.VIRTUAL_DISPLAY_FLAG_PUBLIC
-
-                    virtualDisplay = displayManager.createVirtualDisplay(
-                        "SecondMonitorDisplay",
-                        width, height, dpi, inputSurface, flags
-                    )
                 } else {
-                    // Klasyczne klonowanie ekranu telefonu przez MediaProjection
-                    virtualDisplay = mediaProjection?.createVirtualDisplay(
-                        "ScreenMirrorDisplay",
-                        width, height, dpi,
-                        DisplayManager.VIRTUAL_DISPLAY_FLAG_AUTO_MIRROR,
-                        inputSurface, null, null
-                    )
+                    DisplayManager.VIRTUAL_DISPLAY_FLAG_AUTO_MIRROR
                 }
+
+                virtualDisplay = mediaProjection?.createVirtualDisplay(
+                    if (extendMode) "SecondMonitorDisplay" else "ScreenMirrorDisplay",
+                    width, height, dpi, flags, inputSurface, null, null
+                )
 
                 val createdDisplay = virtualDisplay?.display
                 if (extendMode && createdDisplay != null) {

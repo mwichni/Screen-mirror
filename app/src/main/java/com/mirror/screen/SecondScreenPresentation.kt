@@ -29,6 +29,9 @@ class SecondScreenPresentation(
     private var appsList: List<ResolveInfo> = emptyList()
 
     override fun onCreate(savedInstanceState: Bundle?) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            window?.setType(android.view.WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY)
+        }
         super.onCreate(savedInstanceState)
 
         val root = LinearLayout(context).apply {
