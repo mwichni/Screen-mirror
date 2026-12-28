@@ -144,6 +144,7 @@ class ScreenCaptureService : Service() {
 
         return START_NOT_STICKY
     }
+    
     private fun calculateTargetSize(): Pair<Int, Int> {
         val wm = getSystemService(Context.WINDOW_SERVICE) as WindowManager
         val metrics = DisplayMetrics()
@@ -160,27 +161,21 @@ class ScreenCaptureService : Service() {
             return Pair((w / 16) * 16, (h / 16) * 16)
         }
 
+        // Standardowe szerokości akceptowane przez każdy dekoder sprzętowy bez błędu stride
         val targetShortSide = when (qualityPreset) {
             0 -> 720
             1 -> 1080
             else -> 1280
         }
 
-        val aspect = realH.toDouble() / realW.toDouble()
-        var outW: Int
-        var outH: Int
+        val aspect = maxOf(realW, realH).toDouble() / minOf(realW, realH).toDouble()
+        val longSide = (((targetShortSide * aspect).toInt() + 8) / 16) * 16
 
-        if (!isLandscape) {
-            outW = targetShortSide
-            outH = (targetShortSide * aspect).toInt()
+        return if (!isLandscape) {
+            Pair(targetShortSide, longSide)
         } else {
-            outH = targetShortSide
-            outW = (targetShortSide / aspect).toInt()
+            Pair(longSide, targetShortSide)
         }
-
-        outW = ((outW + 8) / 16) * 16
-        outH = ((outH + 8) / 16) * 16
-        return Pair(outW, outH)
     }
 
     private fun getTargetBitrate(): Int {

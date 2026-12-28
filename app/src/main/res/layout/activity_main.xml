@@ -48,6 +48,7 @@
                 android:id="@+id/spinnerQuality"
                 android:layout_width="match_parent"
                 android:layout_height="44dp"
+                android:theme="@style/ThemeOverlay.Material3.Dark"
                 android:background="#2A2A2A" />
         </LinearLayout>
 
