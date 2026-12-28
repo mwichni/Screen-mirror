@@ -302,12 +302,24 @@ class ScreenCaptureService : Service() {
                 val inputSurface = encoder!!.createInputSurface()
                 encoder!!.start()
 
-                val flags = if (extendMode) {
-                    DisplayManager.VIRTUAL_DISPLAY_FLAG_PRESENTATION or
-                        DisplayManager.VIRTUAL_DISPLAY_FLAG_OWN_CONTENT_ONLY or
-                        DisplayManager.VIRTUAL_DISPLAY_FLAG_PUBLIC
+                val flags =                 if (extendMode) {
+                    // Tworzymy niezależny ekran prezentacji przez DisplayManager (BEZ flagi PUBLIC!)
+                    val displayManager = getSystemService(Context.DISPLAY_SERVICE) as DisplayManager
+                    val flags = DisplayManager.VIRTUAL_DISPLAY_FLAG_PRESENTATION or
+                        DisplayManager.VIRTUAL_DISPLAY_FLAG_OWN_CONTENT_ONLY
+
+                    virtualDisplay = displayManager.createVirtualDisplay(
+                        "SecondMonitorDisplay",
+                        width, height, dpi, inputSurface, flags
+                    )
                 } else {
-                    DisplayManager.VIRTUAL_DISPLAY_FLAG_AUTO_MIRROR
+                    // Klasyczne klonowanie ekranu telefonu przez MediaProjection
+                    virtualDisplay = mediaProjection?.createVirtualDisplay(
+                        "ScreenMirrorDisplay",
+                        width, height, dpi,
+                        DisplayManager.VIRTUAL_DISPLAY_FLAG_AUTO_MIRROR,
+                        inputSurface, null, null
+                    )
                 }
 
                 virtualDisplay = mediaProjection?.createVirtualDisplay(
